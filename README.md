@@ -155,6 +155,10 @@ python3 tools/build.py            # dist/alarmo-panel-<version>.zip
 
 Publishing a GitHub release runs `.github/workflows/build.yml`, which builds the package and attaches it.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## Credits
 
 - [alarmo-card](https://github.com/nielsfaber/alarmo-card) by nielsfaber (Apache-2.0). This card follows its features, mode order and icons. The code and the drawing were rewritten for Kiosk Satellite.
