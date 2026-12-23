@@ -10,6 +10,7 @@
   "description": "An Alarmo card for native dashboards: arm modes, keypad, countdown, blocking sensors and arming options. Needs the Alarmo integration in Home Assistant.",
   "author": "nyok92",
   "license": "Apache-2.0",
+  "icon": "icon.png",
   "capabilities": ["dashboard.card", "host.read", "ha"],
   "settings": [
     {"key": "language", "type": "select", "title": "Card language", "options": ["auto", "fr", "en"], "default": "auto", "description": "auto follows the language of Home Assistant."}
