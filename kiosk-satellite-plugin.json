@@ -3,7 +3,7 @@
   "apiVersion": 1,
   "id": "alarmo-panel",
   "name": "Alarmo Panel",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.32",
   "entryClass": "ks.alarmo.AlarmoPanel",
@@ -46,6 +46,10 @@
           {"key": "button_size", "type": "number", "name": "Mode button height", "min": 48, "max": 140, "step": 4, "default": 64},
           {"key": "show_options", "type": "switch", "name": "Arming options", "default": true},
           {"key": "show_messages", "type": "switch", "name": "Blocking and triggering sensors", "default": true},
+          {"key": "blocking", "type": "select", "name": "Blocking sensors", "default": "popup", "options": [
+            {"value": "popup", "label": "In a popup"},
+            {"value": "card", "label": "In the card"}
+          ]},
           {"key": "show_bypassed", "type": "switch", "name": "Bypassed sensors", "default": true},
           {"key": "show_ready", "type": "switch", "name": "Ready to arm indicator", "default": true},
           {

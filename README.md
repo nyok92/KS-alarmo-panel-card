@@ -46,11 +46,14 @@ The plugin has one setting, **Card language**: `auto` (the language of Home Assi
 | Mode button height | 48 to 140, 64 by default |
 | Arming options | Shows **Skip delay** and **Bypass sensors** |
 | Blocking and triggering sensors | Shows the sensors that prevent arming or set off the alarm |
+| Blocking sensors | Where the sensors that prevent arming show: in a popup or in the card |
 | Bypassed sensors | Names them while the alarm is armed |
 | Ready to arm indicator | A green or red dot on each mode |
 | Modes shown | Which buttons show, their order, texts, icons and colors |
 
 With **Keypad** set to **In a popup**, the card shows no keypad. Tap a mode, type the code in the popup and confirm with the check. The popup closes when Alarmo accepts the code, on a tap outside it or after a minute.
+
+With **Blocking sensors** set to **In a popup**, a popup lists the open sensors when Alarmo refuses to arm. It follows their state, offers **Arm anyway** and closes on a tap outside it or after two minutes. It opens only on the kiosk that asked to arm, except with a text code, where it opens on every kiosk that has the card.
 
 **Modes shown** replaces the default list: only the modes you add have a button, in that order. A row for `arming`, `pending` or `triggered` only changes the text, icon and color of that state. **Show the button** limits a button to `disarmed` (the alarm is disarmed) or `armed` (any other state).
 
@@ -75,6 +78,7 @@ python3 tools/build.py            # dist/alarmo-panel-<version>.zip
 - `src/ks/alarmo/Panel.java`: the state of one alarm and the data its card reads
 - `src/ks/alarmo/Keypad.java`: the tokens of the keys
 - `src/ks/alarmo/CodePad.java`: the keypad popup
+- `src/ks/alarmo/SensorList.java`, `Sensors.java`: the popup of blocking sensors
 - `src/ks/alarmo/Texts.java`: the English and French texts
 - `tools/make_templates.py`: how the card looks. Do not edit the JSON file by hand
 

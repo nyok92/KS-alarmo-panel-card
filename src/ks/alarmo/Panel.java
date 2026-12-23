@@ -51,6 +51,13 @@ final class Panel {
     String lastMode;
     String lastCode = "";
 
+    /** Whether the last arm request came from this kiosk. */
+    boolean requested;
+
+    /** From the card's settings. */
+    boolean listInWindow;
+    Object keySize;
+
     long codeUntil;
     long errorUntil;
     long lastUntil;
@@ -85,6 +92,7 @@ final class Panel {
 
     void forget() {
         lastMode = null;
+        requested = false;
         lastCode = "";
         lastUntil = 0;
     }

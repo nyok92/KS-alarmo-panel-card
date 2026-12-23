@@ -27,19 +27,21 @@ public final class AlarmoPanelTest {
         String missing, language = "fr-FR";
         double remaining = 30;
         int busy, opened;
-        boolean open;
+        boolean open, listing;
+        String blocking = "card";
+        final List<String> followed = new ArrayList<String>();
         String refuse;
         List<String> cards = new ArrayList<String>(Arrays.asList(HOME, GARAGE));
 
         @Override public void executeCommand(String c, Map<String, Object> a, CommandCallback done) {
             check(c.equals("getCardSettings"), "read " + c);
             List<Object> list = new ArrayList<Object>();
-            for (String id : cards) list.add(map("entity", id));
+            for (String id : cards) list.add(map("entity", id, "blocking", blocking, "show_messages", true, "key_size", 56));
             list.add(map("keypad", "auto"));
             done.onResult(true, map("cards", map("alarmo", list)), null);
         }
-        @Override public void subscribe(String event) {}
-        @Override public void unsubscribe(String event) {}
+        @Override public void subscribe(String event) { followed.add(event); check(followed.size() <= 17, "followed entities"); }
+        @Override public void unsubscribe(String event) { check(followed.remove(event), "unsubscribe " + event); }
         @Override public void haSubscribe(String key, Map<String, Object> m, CommandCallback done) {
             check(m.get("type").equals("alarmo_updated"), "subscription");
             if (missing != null) done.onResult(false, map("code", missing), missing); else done.onResult(true, null, null);
@@ -60,8 +62,8 @@ public final class AlarmoPanelTest {
             times.add(System.currentTimeMillis());
             this.data = data;
         }
-        @Override public void showOverlay(String key, OverlaySpec spec, OverlayFactory factory) { open = true; opened++; }
-        @Override public void hideOverlay(String key) { open = false; }
+        @Override public void showOverlay(String key, OverlaySpec spec, OverlayFactory factory) { if (key.equals("sensors")) listing = true; else { open = true; opened++; } }
+        @Override public void hideOverlay(String key) { if (key.equals("sensors")) listing = false; else open = false; }
         @Override public void showWindow(String a, String b, String c) {}
         @Override public void hideWindow() {}
         @Override public void log(String m) { said.append(m); }
@@ -83,6 +85,9 @@ public final class AlarmoPanelTest {
         Map<String, Object> all = map("supported_features", 7 | 32, "code_format", "number", "open_sensors", null, "bypassed_sensors", null, "arm_mode", null, "delay", null);
         all.putAll(map(attributes));
         plugin.onEvent("ks.ha.entity." + id, map("status", "available", "state", state, "attributes", all));
+    }
+    static void sensor(String id, String state, String name, String kind) {
+        plugin.onEvent("ks.ha.entity." + id, map("status", "available", "state", state, "attributes", map("friendly_name", name, "device_class", kind)));
     }
     static void event(String name, Object area, Object... more) {
         Map<String, Object> data = map("event", name, "area_id", area);
@@ -231,6 +236,42 @@ public final class AlarmoPanelTest {
         plugin.padKey('7');
         plugin.padKey(CodePad.SUBMIT);
         check(!host.open && host.last().get("force").equals(true) && host.last().get("mode").equals("armed_home"), "forced from the window");
+        plugin.tick(System.currentTimeMillis() + AlarmoPanel.RETRY_CODE_MS + 1);
+
+        // Blocking sensors in a window.
+        check(!host.listing, "not while the card shows them");
+        host.blocking = "popup";
+        plugin.onEvent("ks.cards.settings", map());
+        Map<String, Object> open = map("binary_sensor.porte_entree", "on", "binary_sensor.couloir", "on");
+        event("failed_to_arm", null, "open_sensors", open, "command", "arm_away");
+        check(!host.listing, "another kiosk asked");
+        state(HOME, "armed_away", "arm_mode", "armed_away");
+        state(HOME, "disarmed");
+        type(HOME, "7707");
+        run("mode", HOME, "armed_away");
+        int followed = host.followed.size();
+        event("failed_to_arm", null, "open_sensors", open, "command", "arm_away");
+        check(host.listing && host.followed.size() == followed + 2, "the window opens and follows its sensors");
+        sensor("binary_sensor.porte_entree", "on", "Porte d'entrée", "door");
+        sensor("binary_sensor.couloir", "off", "Couloir", "motion");
+        List<SensorList.Row> rows = plugin.listRows();
+        check(rows.get(0).name.equals("Porte d'entrée") && rows.get(0).state.equals("Ouvert") && rows.get(0).open, "an open door");
+        check(rows.get(1).state.equals("RAS") && !rows.get(1).open, "a sensor that is clear again");
+        plugin.listChosen(true);
+        check(!host.listing && host.followed.size() == followed, "it closes and lets the sensors go");
+        check(host.last().get("force").equals(true) && host.last().get("code").equals("7707"), "arm anyway from the window");
+        event("failed_to_arm", null, "open_sensors", open, "command", "arm_away");
+        check(host.listing, "opens again");
+        plugin.onEvent("overlay.closed", map("key", "sensors"));
+        host.listing = false;
+        check(host.followed.size() == followed, "a touch outside lets the sensors go");
+        event("failed_to_arm", null, "open_sensors", open, "command", "arm_away");
+        plugin.tick(System.currentTimeMillis() + AlarmoPanel.LIST_MS + 1);
+        check(!host.listing, "an abandoned window closes");
+        event("failed_to_arm", null, "open_sensors", open, "command", "arm_away");
+        state(HOME, "arming", "arm_mode", "armed_away", "delay", 60);
+        check(!host.listing, "arming closes it");
+        state(HOME, "disarmed");
         plugin.tick(System.currentTimeMillis() + AlarmoPanel.RETRY_CODE_MS + 1);
 
         // Links from a dashboard hold anything.

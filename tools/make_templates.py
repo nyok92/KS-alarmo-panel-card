@@ -113,7 +113,8 @@ def template():
         ]}}
     notice = {
         'type': 'box', 'radius': 14, 'padding': 12, 'fill': '=alpha(tone, 0.12)',
-        'visible': "=p.notice == 'bypassed' ? config.show_bypassed : p.notice != '' && config.show_messages",
+        'visible': "=p.notice == 'bypassed' ? config.show_bypassed : config.show_messages && "
+                   "(p.notice == 'triggered' || p.notice == 'blocking' && config.blocking == 'card')",
         'let': {'tone': "=color(p.notice == 'bypassed' ? 'amber' : 'red')"},
         'child': {'type': 'column', 'gap': 10, 'align': 'stretch', 'children': [
             {'type': 'row', 'gap': 8, 'children': [
