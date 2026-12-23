@@ -1,4 +1,4 @@
-# Alarmo Panel
+# Alarm Panel
 
 An alarm card for the native dashboards of [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite), inspired by [alarmo-card](https://github.com/nielsfaber/alarmo-card). It works with [Alarmo](https://github.com/nielsfaber/alarmo) and with [House Modes & Alarm Center](https://github.com/Ltek/house-modes-alarm-center).
 
@@ -16,7 +16,7 @@ It needs Kiosk Satellite 2026.12.32 or later and one of these integrations in Ho
 | Integration | What works |
 | --- | --- |
 | [Alarmo](https://github.com/nielsfaber/alarmo) | Everything here |
-| [House Modes & Alarm Center](https://github.com/Ltek/house-modes-alarm-center) | Everything here, for its alarm partitions. Its House Modes are not shown: the card arms and disarms a partition directly |
+| [House Modes & Alarm Center](https://github.com/Ltek/house-modes-alarm-center) | Everything here, for its alarm partitions. Its House Modes and the keypad of a physical panel are not shown: the card arms and disarms a partition directly |
 
 The plugin finds out which integration an entity belongs to by itself. There is nothing to set. Where this page says Alarmo, it means either.
 
@@ -24,11 +24,11 @@ The plugin finds out which integration an entity belongs to by itself. There is 
 
 ### Community Plugins (Recommended)
 
-Alarmo Panel is listed in [Community Plugins](https://kiosksatellite.com/plugins/). Use the button below to open it in your Kiosk Satellite and install it.
+Alarm Panel is listed in [Community Plugins](https://kiosksatellite.com/plugins/). Use the button below to open it in your Kiosk Satellite and install it.
 
 [![Install in Kiosk Satellite](https://kiosksatellite.com/img/badges/plugin-add.svg)](https://kiosksatellite.com/redirect/plugin/?repository=nyok92/KS-alarmo-panel-card)
 
-Or search for `Alarmo Panel` in **Settings > Plugin Manager > Browse plugins** in Kiosk Satellite.
+Or search for `Alarm Panel` in **Settings > Plugin Manager > Browse plugins** in Kiosk Satellite.
 
 ### Manual
 
