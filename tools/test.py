@@ -28,3 +28,4 @@ with tempfile.TemporaryDirectory() as out:
     subprocess.run([tool('javac'), '-nowarn', '-encoding', 'UTF-8', '--release', '8', '-cp', platform, '-d', out, *sources], check=True)
     subprocess.run([tool('java'), '-ea', '-cp', os.pathsep.join([out, platform]), 'ks.alarmo.AlarmoPanelTest', str(ROOT / 'build/scenes.json')], check=True)
     subprocess.run([tool('java'), '-ea', '-cp', os.pathsep.join([out, platform]), 'ks.alarmo.ActionsTest'], check=True)
+    subprocess.run([tool('java'), '-ea', '-cp', os.pathsep.join([out, platform]), 'ks.alarmo.HouseTest', str(ROOT / 'build/house.json')], check=True)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write assets/cards/alarmo.json."""
+"""Write the templates in assets/cards."""
 import json
 from pathlib import Path
 
@@ -182,5 +182,89 @@ def template():
     }
 
 
+def house_button():
+    """Drawn twice: one asks before it changes the mode."""
+    content = {'type': 'column', 'gap': 4, 'justify': 'center', 'children': [
+        icon("=m.busy ? 'mdi:loading' : len(own.icon) > 0 ? own.icon : m.icon", '=bs * 0.36', '=tint',
+             spin={'speed': 240, 'while': '=m.busy'}),
+        text('=len(own.label) > 0 ? own.label : m.name', size='=size.state', weight='medium', align='center'),
+    ]}
+    common = {'type': 'box', 'height': '=bs', 'radius': 14, 'padding': [4, 4], 'align': 'center',
+              'fill': '=m.on ? alpha(tint, 0.24) : alpha(skin.text, 0.07)',
+              'border': "=m.on || m.busy ? tint : 'transparent'", 'border_width': 2, 'child': content}
+    tap = {'action': 'navigate', 'navigation_path': "='ks://plugin/alarmo-panel/house/' + encode(m.id)"}
+    asks = "(config.confirm == 'always' && !m.on || (config.confirm ?? 'disarm') == 'disarm' && m.disarms)"
+    # An empty place keeps its width, so the last row lines up with the others.
+    return {'type': 'column', 'align': 'stretch', 'let': {'m': '=shown[line * cols + place]'}, 'children': [{
+        'type': 'column', 'align': 'stretch', 'visible': '=m != null',
+        'let': {
+            'own': '=find(rows, r => lower(r.name) == lower(m.name))',
+            'tint': "=(len(own.color) > 0 && upper(own.color) != '#FFFFFF' ? color(own.color) : color(m.color)) ?? skin.primary",
+        },
+        'children': [
+            {**common, 'visible': f'=!{asks}', 'tap': tap},
+            {**common, 'visible': f'={asks}', 'tap': {**tap, 'confirmation': {'text': '=m.ask'}}},
+        ],
+    }]}
+
+
+def house_template():
+    header = {'type': 'row', 'gap': '=size.pad', 'fill': True, 'visible': '=config.show_header', 'children': [
+        {'type': 'box', 'width': 48, 'height': 48, 'radius': 24, 'align': 'center', 'fill': '=alpha(accent, 0.2)',
+         'child': icon('=len(card_row.icon) > 0 ? card_row.icon : h.icon', 26, '=accent')},
+        {'type': 'column', 'flex': 1, 'align': 'start', 'gap': 2, 'children': [
+            text('=len(config.name) > 0 ? config.name : t.house_title', size='=size.name', color='skin.muted'),
+            text("=h.changing != '' ? h.changing : len(card_row.label) > 0 ? card_row.label : h.name", size='=size.title', weight='medium'),
+        ]},
+        # Reading the minute draws it again as time passes.
+        text("=now.minute >= 0 ? ago(h.since) : ''", size='=size.state', color='skin.muted',
+             visible="=config.show_since && h.since != null && h.changing == ''"),
+    ]}
+    sensor = {'type': 'row', 'gap': 8, 'fill': True, 'children': [
+        icon('=icon(s)', '=size.name * 1.3', '=tone'),
+        text('=name(s) ?? s', size='=size.state', flex=1),
+        text('=text(s)', size='=size.state', color='skin.muted'),
+    ]}
+    message = {'type': 'box', 'radius': 14, 'padding': 12, 'visible': "=h.message != ''", 'fill': '=alpha(tone, 0.12)',
+               'let': {'tone': "=color(h.bad ? 'red' : 'amber')"},
+               'child': {'type': 'column', 'gap': 10, 'align': 'stretch', 'children': [
+                   {'type': 'row', 'gap': 8, 'fill': True, 'children': [
+                       icon("=h.bad ? 'mdi:alert' : 'mdi:information-outline'", '=size.name * 1.4', '=tone'),
+                       text('=h.message', flex=1, size='=size.name', weight='medium', max_lines=4),
+                   ]},
+                   {'type': 'repeat', 'items': '=h.sensors', 'as': 's', 'gap': 8, 'template': sensor},
+               ]}}
+    grid = {'type': 'repeat', 'items': '=filter(tens, i => i * cols < len(shown))', 'as': 'line', 'gap': 8, 'template': {
+        'type': 'repeat', 'items': '=slice(tens, 0, cols)', 'as': 'place', 'direction': 'row', 'fill': True, 'gap': 8,
+        'template': house_button()}}
+    return {
+        'type': 'box', 'padding': '=size.pad + 2',
+        'tap': {'action': 'none'},
+        'let': {
+            't': '=data.alarmo.t',
+            'h': '=data.alarmo.house',
+            'rows': '=filter(config.modes, r => len(r.name) > 0)',
+            'shown': '=len(rows) > 0 ? filter(map(rows, r => find(h.modes, m => lower(m.name) == lower(r.name))), m => m != null) : h.modes',
+            'tens': f'={list(range(36))}',
+            'cols': '=min(config.columns ?? 3, max(1, len(shown)))',
+            'bs': '=config.button_size ?? 64',
+            'mode': '=find(h.modes, m => m.on)',
+            'card_row': '=mode == null ? null : find(rows, r => lower(r.name) == lower(mode.name))',
+            'accent': "=(len(card_row.color) > 0 && upper(card_row.color) != '#FFFFFF' ? color(card_row.color) : color(mode.color)) ?? skin.primary",
+        },
+        'child': {'type': 'column', 'align': 'stretch', 'children': [
+            {'type': 'row', 'gap': 10, 'visible': "=h == null || h.problem != ''", 'children': [
+                icon('mdi:home-switch', 28, 'skin.muted'),
+                text("=h == null ? 'House Modes…' : h.problem", flex=1, max_lines=3, color='skin.muted'),
+            ]},
+            {'type': 'column', 'gap': 14, 'align': 'stretch', 'visible': "=h != null && h.problem == ''", 'children': [
+                header, message, grid,
+                text('=t.house_none', visible='=len(shown) == 0', max_lines=3, color='skin.muted'),
+            ]},
+        ]},
+    }
+
+
 OUT.mkdir(parents=True, exist_ok=True)
-(OUT / 'alarmo.json').write_text(json.dumps(template(), indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+for name, card in (('alarmo', template()), ('house-modes', house_template())):
+    (OUT / f'{name}.json').write_text(json.dumps(card, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')

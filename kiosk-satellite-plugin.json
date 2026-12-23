@@ -3,65 +3,354 @@
   "apiVersion": 1,
   "id": "alarmo-panel",
   "name": "Alarm Panel",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.32",
   "entryClass": "ks.alarmo.AlarmoPanel",
-  "description": "An alarm card for native dashboards: arm modes, keypad, countdown, blocking sensors and arming options. Needs Alarmo or House Modes & Alarm Center in Home Assistant.",
+  "description": "Alarm and House Modes cards for native dashboards: arm modes, keypad, countdown and blocking sensors. Needs Alarmo or House Modes & Alarm Center in Home Assistant.",
   "author": "nyok92",
   "license": "Apache-2.0",
   "icon": "icon.png",
-  "capabilities": ["dashboard.card", "host.read", "ha", "overlay", "host.control"],
+  "capabilities": [
+    "dashboard.card",
+    "host.read",
+    "ha",
+    "overlay",
+    "host.control"
+  ],
   "settings": [
-    {"key": "language", "type": "select", "title": "Card language", "options": ["auto", "fr", "en"], "default": "auto", "description": "auto follows the language of Home Assistant."},
-    {"key": "wake_on_alarm", "type": "boolean", "title": "Wake the screen when the alarm goes off", "default": false, "description": "Turns the screen on and closes the screensaver. For the alarms that have a card on this kiosk."},
-    {"key": "alarm_page", "type": "action", "title": "Page to open", "default": {}, "description": "Choose Go to a dashboard view, then a native dashboard and its view. Leave it empty to stay on the current page.", "visibleWhen": {"key": "wake_on_alarm", "equals": true}},
-    {"key": "keep_on", "type": "boolean", "title": "Keep the page on screen during the alarm", "default": false, "description": "Holds off the screensaver and keeps the display on until the alarm ends.", "visibleWhen": {"key": "wake_on_alarm", "equals": true}},
-    {"key": "keep_minutes", "type": "number", "title": "Keep it for at most", "default": 60, "min": 5, "max": 720, "step": 5, "unit": "min", "description": "Then the screensaver and the display follow their own settings again, even if the alarm is still on.", "visibleWhen": {"key": "keep_on", "equals": true}},
-    {"key": "ha_url", "type": "string", "title": "Home Assistant address", "default": "", "group": "Alarm actions", "description": "Such as http://192.168.1.10:8123. Leave it empty to use the address Home Assistant knows itself by."},
-    {"key": "ha_token", "type": "secret", "title": "Home Assistant token", "default": "", "group": "Alarm actions", "description": "A long-lived access token. The alarm only accepts changes with one. Prefer a user of its own that is not an administrator."},
-    {"key": "actions", "type": "list", "title": "Actions", "default": [], "group": "Alarm actions", "addTitle": "Add action", "maxItems": 32,
+    {
+      "key": "language",
+      "type": "select",
+      "title": "Card language",
+      "options": [
+        "auto",
+        "fr",
+        "en"
+      ],
+      "default": "auto",
+      "description": "auto follows the language of Home Assistant."
+    },
+    {
+      "key": "wake_on_alarm",
+      "type": "boolean",
+      "title": "Wake the screen when the alarm goes off",
+      "default": false,
+      "description": "Turns the screen on and closes the screensaver. For the alarms that have a card on this kiosk."
+    },
+    {
+      "key": "alarm_page",
+      "type": "action",
+      "title": "Page to open",
+      "default": {},
+      "description": "Choose Go to a dashboard view, then a native dashboard and its view. Leave it empty to stay on the current page.",
+      "visibleWhen": {
+        "key": "wake_on_alarm",
+        "equals": true
+      }
+    },
+    {
+      "key": "keep_on",
+      "type": "boolean",
+      "title": "Keep the page on screen during the alarm",
+      "default": false,
+      "description": "Holds off the screensaver and keeps the display on until the alarm ends.",
+      "visibleWhen": {
+        "key": "wake_on_alarm",
+        "equals": true
+      }
+    },
+    {
+      "key": "keep_minutes",
+      "type": "number",
+      "title": "Keep it for at most",
+      "default": 60,
+      "min": 5,
+      "max": 720,
+      "step": 5,
+      "unit": "min",
+      "description": "Then the screensaver and the display follow their own settings again, even if the alarm is still on.",
+      "visibleWhen": {
+        "key": "keep_on",
+        "equals": true
+      }
+    },
+    {
+      "key": "ha_url",
+      "type": "string",
+      "title": "Home Assistant address",
+      "default": "",
+      "group": "Alarm actions",
+      "description": "Such as http://192.168.1.10:8123. Leave it empty to use the address Home Assistant knows itself by."
+    },
+    {
+      "key": "ha_token",
+      "type": "secret",
+      "title": "Home Assistant token",
+      "default": "",
+      "group": "Alarm actions",
+      "description": "A long-lived access token. The alarm only accepts changes with one. Prefer a user of its own that is not an administrator."
+    },
+    {
+      "key": "actions",
+      "type": "list",
+      "title": "Actions",
+      "default": [],
+      "group": "Alarm actions",
+      "addTitle": "Add action",
+      "maxItems": 32,
       "description": "The actions in Alarmo, or the Alarm Events in House Modes & Alarm Center. Changes here reach them with Save.",
-      "row": {"title": "name", "subtitle": "event"},
+      "row": {
+        "title": "name",
+        "subtitle": "event"
+      },
       "fields": [
-        {"key": "name", "type": "string", "title": "Name", "required": true},
-        {"key": "enabled", "type": "boolean", "title": "Enabled", "default": true},
-        {"key": "advanced", "type": "boolean", "title": "Managed in Home Assistant", "description": "Set by the plugin for an action with options this page does not have. Only its name, Enabled and deleting it work here."},
-        {"key": "kind", "type": "select", "title": "Type", "options": ["Notification", "Action"], "visibleWhen": {"key": "advanced", "equals": false}},
-        {"key": "id", "type": "string", "title": "ID", "visibleWhen": {"key": "kind", "equals": "none"}},
-        {"key": "event", "type": "select", "title": "When", "options": ["Alarm is armed", "Alarm is disarmed", "Alarm is triggered", "Alarm is no longer triggered", "Arming failed", "Exit delay starts", "Entry delay starts"], "visibleWhen": {"key": "advanced", "equals": false}},
-        {"key": "area", "type": "string", "title": "Area", "choices": "plugin", "emptyText": "Load the actions first.", "description": "Empty is the whole alarm.", "visibleWhen": {"key": "advanced", "equals": false}},
-        {"key": "armed_away", "type": "boolean", "title": "Only when armed away", "visibleWhen": {"key": "advanced", "equals": false}},
-        {"key": "armed_home", "type": "boolean", "title": "Only when armed home", "visibleWhen": {"key": "advanced", "equals": false}},
-        {"key": "armed_night", "type": "boolean", "title": "Only when armed night", "visibleWhen": {"key": "advanced", "equals": false}},
-        {"key": "armed_vacation", "type": "boolean", "title": "Only when armed vacation", "visibleWhen": {"key": "advanced", "equals": false}},
-        {"key": "armed_custom_bypass", "type": "boolean", "title": "Only when armed custom", "visibleWhen": {"key": "advanced", "equals": false}},
-        {"key": "target", "type": "string", "title": "Notify", "choices": "plugin", "emptyText": "Enter a token, then refresh.", "required": true, "visibleWhen": {"key": "kind", "equals": "Notification"}},
-        {"key": "title", "type": "string", "title": "Title", "visibleWhen": {"key": "kind", "equals": "Notification"}},
-        {"key": "message", "type": "string", "title": "Message", "required": true, "description": "The alarm fills in {{open_sensors}}, {{bypassed_sensors}}, {{arm_mode}}, {{changed_by}} and {{delay}}.", "visibleWhen": {"key": "kind", "equals": "Notification"}},
-        {"key": "steps", "type": "list", "title": "Steps", "addTitle": "Add step", "maxItems": 16, "minItems": 1, "visibleWhen": {"key": "kind", "equals": "Action"},
-          "row": {"title": "service", "subtitle": "entity"},
+        {
+          "key": "name",
+          "type": "string",
+          "title": "Name",
+          "required": true
+        },
+        {
+          "key": "enabled",
+          "type": "boolean",
+          "title": "Enabled",
+          "default": true
+        },
+        {
+          "key": "advanced",
+          "type": "boolean",
+          "title": "Managed in Home Assistant",
+          "description": "Set by the plugin for an action with options this page does not have. Only its name, Enabled and deleting it work here."
+        },
+        {
+          "key": "kind",
+          "type": "select",
+          "title": "Type",
+          "options": [
+            "Notification",
+            "Action"
+          ],
+          "visibleWhen": {
+            "key": "advanced",
+            "equals": false
+          }
+        },
+        {
+          "key": "id",
+          "type": "string",
+          "title": "ID",
+          "visibleWhen": {
+            "key": "kind",
+            "equals": "none"
+          }
+        },
+        {
+          "key": "event",
+          "type": "select",
+          "title": "When",
+          "options": [
+            "Alarm is armed",
+            "Alarm is disarmed",
+            "Alarm is triggered",
+            "Alarm is no longer triggered",
+            "Arming failed",
+            "Exit delay starts",
+            "Entry delay starts"
+          ],
+          "visibleWhen": {
+            "key": "advanced",
+            "equals": false
+          }
+        },
+        {
+          "key": "area",
+          "type": "string",
+          "title": "Area",
+          "choices": "plugin",
+          "emptyText": "Load the actions first.",
+          "description": "Empty is the whole alarm.",
+          "visibleWhen": {
+            "key": "advanced",
+            "equals": false
+          }
+        },
+        {
+          "key": "armed_away",
+          "type": "boolean",
+          "title": "Only when armed away",
+          "visibleWhen": {
+            "key": "advanced",
+            "equals": false
+          }
+        },
+        {
+          "key": "armed_home",
+          "type": "boolean",
+          "title": "Only when armed home",
+          "visibleWhen": {
+            "key": "advanced",
+            "equals": false
+          }
+        },
+        {
+          "key": "armed_night",
+          "type": "boolean",
+          "title": "Only when armed night",
+          "visibleWhen": {
+            "key": "advanced",
+            "equals": false
+          }
+        },
+        {
+          "key": "armed_vacation",
+          "type": "boolean",
+          "title": "Only when armed vacation",
+          "visibleWhen": {
+            "key": "advanced",
+            "equals": false
+          }
+        },
+        {
+          "key": "armed_custom_bypass",
+          "type": "boolean",
+          "title": "Only when armed custom",
+          "visibleWhen": {
+            "key": "advanced",
+            "equals": false
+          }
+        },
+        {
+          "key": "target",
+          "type": "string",
+          "title": "Notify",
+          "choices": "plugin",
+          "emptyText": "Enter a token, then refresh.",
+          "required": true,
+          "visibleWhen": {
+            "key": "kind",
+            "equals": "Notification"
+          }
+        },
+        {
+          "key": "title",
+          "type": "string",
+          "title": "Title",
+          "visibleWhen": {
+            "key": "kind",
+            "equals": "Notification"
+          }
+        },
+        {
+          "key": "message",
+          "type": "string",
+          "title": "Message",
+          "required": true,
+          "description": "The alarm fills in {{open_sensors}}, {{bypassed_sensors}}, {{arm_mode}}, {{changed_by}} and {{delay}}.",
+          "visibleWhen": {
+            "key": "kind",
+            "equals": "Notification"
+          }
+        },
+        {
+          "key": "steps",
+          "type": "list",
+          "title": "Steps",
+          "addTitle": "Add step",
+          "maxItems": 16,
+          "minItems": 1,
+          "visibleWhen": {
+            "key": "kind",
+            "equals": "Action"
+          },
+          "row": {
+            "title": "service",
+            "subtitle": "entity"
+          },
           "fields": [
-            {"key": "service", "type": "string", "title": "Action", "choices": "plugin", "emptyText": "Enter a token, then refresh.", "required": true},
-            {"key": "entity", "type": "entity", "title": "Entity"},
-            {"key": "data", "type": "string", "title": "Data", "description": "Optional JSON, such as {\"brightness_pct\": 100}."}
-          ]}
-      ]}
+            {
+              "key": "service",
+              "type": "string",
+              "title": "Action",
+              "choices": "plugin",
+              "emptyText": "Enter a token, then refresh.",
+              "required": true
+            },
+            {
+              "key": "entity",
+              "type": "entity",
+              "title": "Entity"
+            },
+            {
+              "key": "data",
+              "type": "string",
+              "title": "Data",
+              "description": "Optional JSON, such as {\"brightness_pct\": 100}."
+            }
+          ]
+        }
+      ]
+    }
   ],
   "buttons": [
-    {"id": "checkToken", "title": "Check the address and token", "label": "Check", "group": "Alarm actions"},
-    {"id": "loadActions", "title": "Load from Home Assistant", "label": "Load", "group": "Alarm actions", "description": "Replaces the list, with any change you have not saved."},
-    {"id": "saveActions", "title": "Save to Home Assistant", "label": "Save", "group": "Alarm actions", "description": "Sends your changes to the alarm. It asks before it deletes an action."}
+    {
+      "id": "checkToken",
+      "title": "Check the address and token",
+      "label": "Check",
+      "group": "Alarm actions"
+    },
+    {
+      "id": "loadActions",
+      "title": "Load from Home Assistant",
+      "label": "Load",
+      "group": "Alarm actions",
+      "description": "Replaces the list, with any change you have not saved."
+    },
+    {
+      "id": "saveActions",
+      "title": "Save to Home Assistant",
+      "label": "Save",
+      "group": "Alarm actions",
+      "description": "Sends your changes to the alarm. It asks before it deletes an action."
+    }
   ],
   "commands": [
-    {"id": "testAlarm", "title": "Try the alarm screen"},
-    {"id": "mode", "title": "Card: change mode"},
-    {"id": "ask", "title": "Card: ask for the code"},
-    {"id": "sensors", "title": "Card: show the triggering sensors"},
-    {"id": "key", "title": "Card: keypad key"},
-    {"id": "erase", "title": "Card: erase the code"},
-    {"id": "option", "title": "Card: arming option"},
-    {"id": "forceArm", "title": "Card: arm anyway"}
+    {
+      "id": "testAlarm",
+      "title": "Try the alarm screen"
+    },
+    {
+      "id": "mode",
+      "title": "Card: change mode"
+    },
+    {
+      "id": "ask",
+      "title": "Card: ask for the code"
+    },
+    {
+      "id": "sensors",
+      "title": "Card: show the triggering sensors"
+    },
+    {
+      "id": "key",
+      "title": "Card: keypad key"
+    },
+    {
+      "id": "erase",
+      "title": "Card: erase the code"
+    },
+    {
+      "id": "option",
+      "title": "Card: arming option"
+    },
+    {
+      "id": "forceArm",
+      "title": "Card: arm anyway"
+    },
+    {
+      "id": "house",
+      "title": "Card: change the House Mode"
+    }
   ],
   "dashboard": {
     "cards": [
@@ -72,40 +361,291 @@
         "icon": "mdi:shield-home",
         "group": "controls",
         "template": "cards/alarmo.json",
-        "size": {"columns": 12, "rows": "auto"},
+        "size": {
+          "columns": 12,
+          "rows": "auto"
+        },
         "settings": [
-          {"key": "entity", "type": "entity", "name": "Alarm entity", "domains": ["alarm_control_panel"]},
-          {"key": "name", "type": "text", "name": "Name", "placeholder": "From the entity"},
-          {"key": "keypad", "type": "select", "name": "Keypad", "default": "auto", "options": [
-            {"value": "auto", "label": "When a code is needed"},
-            {"value": "always", "label": "Always"},
-            {"value": "popup", "label": "In a popup"},
-            {"value": "hidden", "label": "Hidden"}
-          ]},
-          {"key": "key_size", "type": "number", "name": "Key size", "min": 44, "max": 120, "step": 4, "default": 56},
-          {"key": "button_size", "type": "number", "name": "Mode button height", "min": 48, "max": 140, "step": 4, "default": 64},
-          {"key": "show_options", "type": "switch", "name": "Arming options", "default": true},
-          {"key": "show_messages", "type": "switch", "name": "Blocking and triggering sensors", "default": true},
-          {"key": "blocking", "type": "select", "name": "Blocking sensors", "default": "popup", "options": [
-            {"value": "popup", "label": "In a popup"},
-            {"value": "card", "label": "In the card"}
-          ]},
-          {"key": "triggering", "type": "select", "name": "Triggering sensors", "default": "popup", "options": [
-            {"value": "popup", "label": "In a popup"},
-            {"value": "card", "label": "In the card"}
-          ]},
-          {"key": "show_bypassed", "type": "switch", "name": "Bypassed sensors", "default": true},
-          {"key": "show_ready", "type": "switch", "name": "Ready to arm indicator", "default": true},
           {
-            "key": "modes", "type": "list", "name": "Modes shown (empty = all)", "addTitle": "Add mode", "maxItems": 9,
-            "row": {"title": "state", "subtitle": ["label", "state_label"], "icon": "icon"},
+            "key": "entity",
+            "type": "entity",
+            "name": "Alarm entity",
+            "domains": [
+              "alarm_control_panel"
+            ]
+          },
+          {
+            "key": "name",
+            "type": "text",
+            "name": "Name",
+            "placeholder": "From the entity"
+          },
+          {
+            "key": "keypad",
+            "type": "select",
+            "name": "Keypad",
+            "default": "auto",
+            "options": [
+              {
+                "value": "auto",
+                "label": "When a code is needed"
+              },
+              {
+                "value": "always",
+                "label": "Always"
+              },
+              {
+                "value": "popup",
+                "label": "In a popup"
+              },
+              {
+                "value": "hidden",
+                "label": "Hidden"
+              }
+            ]
+          },
+          {
+            "key": "key_size",
+            "type": "number",
+            "name": "Key size",
+            "min": 44,
+            "max": 120,
+            "step": 4,
+            "default": 56
+          },
+          {
+            "key": "button_size",
+            "type": "number",
+            "name": "Mode button height",
+            "min": 48,
+            "max": 140,
+            "step": 4,
+            "default": 64
+          },
+          {
+            "key": "show_options",
+            "type": "switch",
+            "name": "Arming options",
+            "default": true
+          },
+          {
+            "key": "show_messages",
+            "type": "switch",
+            "name": "Blocking and triggering sensors",
+            "default": true
+          },
+          {
+            "key": "blocking",
+            "type": "select",
+            "name": "Blocking sensors",
+            "default": "popup",
+            "options": [
+              {
+                "value": "popup",
+                "label": "In a popup"
+              },
+              {
+                "value": "card",
+                "label": "In the card"
+              }
+            ]
+          },
+          {
+            "key": "triggering",
+            "type": "select",
+            "name": "Triggering sensors",
+            "default": "popup",
+            "options": [
+              {
+                "value": "popup",
+                "label": "In a popup"
+              },
+              {
+                "value": "card",
+                "label": "In the card"
+              }
+            ]
+          },
+          {
+            "key": "show_bypassed",
+            "type": "switch",
+            "name": "Bypassed sensors",
+            "default": true
+          },
+          {
+            "key": "show_ready",
+            "type": "switch",
+            "name": "Ready to arm indicator",
+            "default": true
+          },
+          {
+            "key": "modes",
+            "type": "list",
+            "name": "Modes shown (empty = all)",
+            "addTitle": "Add mode",
+            "maxItems": 9,
+            "row": {
+              "title": "state",
+              "subtitle": [
+                "label",
+                "state_label"
+              ],
+              "icon": "icon"
+            },
             "fields": [
-              {"key": "state", "type": "select", "title": "Mode or state", "options": ["disarmed", "armed_away", "armed_home", "armed_night", "armed_vacation", "armed_custom_bypass", "arming", "pending", "triggered"]},
-              {"key": "label", "type": "string", "title": "Button text"},
-              {"key": "icon", "type": "icon", "title": "Button icon"},
-              {"key": "state_label", "type": "string", "title": "State text"},
-              {"key": "color", "type": "color", "title": "Color (white = default)"},
-              {"key": "show", "type": "select", "title": "Show the button", "options": ["always", "disarmed", "armed"]}
+              {
+                "key": "state",
+                "type": "select",
+                "title": "Mode or state",
+                "options": [
+                  "disarmed",
+                  "armed_away",
+                  "armed_home",
+                  "armed_night",
+                  "armed_vacation",
+                  "armed_custom_bypass",
+                  "arming",
+                  "pending",
+                  "triggered"
+                ]
+              },
+              {
+                "key": "label",
+                "type": "string",
+                "title": "Button text"
+              },
+              {
+                "key": "icon",
+                "type": "icon",
+                "title": "Button icon"
+              },
+              {
+                "key": "state_label",
+                "type": "string",
+                "title": "State text"
+              },
+              {
+                "key": "color",
+                "type": "color",
+                "title": "Color (white = default)"
+              },
+              {
+                "key": "show",
+                "type": "select",
+                "title": "Show the button",
+                "options": [
+                  "always",
+                  "disarmed",
+                  "armed"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "house-modes",
+        "name": "House Modes",
+        "description": "Shows and changes the House Mode of House Modes & Alarm Center, and says why one was refused.",
+        "icon": "mdi:home-switch",
+        "group": "controls",
+        "template": "cards/house-modes.json",
+        "size": {
+          "columns": 12,
+          "rows": "auto"
+        },
+        "settings": [
+          {
+            "key": "name",
+            "type": "text",
+            "name": "Name",
+            "placeholder": "House Mode"
+          },
+          {
+            "key": "show_header",
+            "type": "switch",
+            "name": "Current mode",
+            "default": true
+          },
+          {
+            "key": "show_since",
+            "type": "switch",
+            "name": "Time since the last change",
+            "default": true
+          },
+          {
+            "key": "confirm",
+            "type": "select",
+            "name": "Ask before changing",
+            "default": "disarm",
+            "options": [
+              {
+                "value": "disarm",
+                "label": "When it disarms the alarm"
+              },
+              {
+                "value": "always",
+                "label": "Always"
+              },
+              {
+                "value": "never",
+                "label": "Never"
+              }
+            ]
+          },
+          {
+            "key": "columns",
+            "type": "number",
+            "name": "Buttons per row",
+            "min": 1,
+            "max": 6,
+            "step": 1,
+            "default": 3
+          },
+          {
+            "key": "button_size",
+            "type": "number",
+            "name": "Button height",
+            "min": 48,
+            "max": 140,
+            "step": 4,
+            "default": 64
+          },
+          {
+            "key": "modes",
+            "type": "list",
+            "name": "Modes shown (empty = all)",
+            "addTitle": "Add mode",
+            "maxItems": 24,
+            "row": {
+              "title": "name",
+              "subtitle": [
+                "label"
+              ],
+              "icon": "icon"
+            },
+            "fields": [
+              {
+                "key": "name",
+                "type": "string",
+                "title": "Mode, as named in Home Assistant",
+                "required": true
+              },
+              {
+                "key": "label",
+                "type": "string",
+                "title": "Button text"
+              },
+              {
+                "key": "icon",
+                "type": "icon",
+                "title": "Button icon"
+              },
+              {
+                "key": "color",
+                "type": "color",
+                "title": "Color (white = default)"
+              }
             ]
           }
         ]

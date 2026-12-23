@@ -19,7 +19,7 @@ import me.jxl.kiosk.plugins.OverlaySpec;
 import me.jxl.kiosk.plugins.PluginHost;
 
 /**
- * Feeds the Alarmo card. The template draws, this class talks to Alarmo, or to House Modes &amp; Alarm Center, which is
+ * Feeds the Alarmo card, and the House Modes card with {@link House}. The template draws, this class talks to Alarmo, or to House Modes &amp; Alarm Center, which is
  * built on it (see {@link Backend}): it follows the entities the cards name, hears the alarm's events, keeps the code being typed and publishes what the cards show as {@code data.alarmo}.
  */
 public final class AlarmoPanel implements KioskPlugin {
@@ -49,6 +49,14 @@ public final class AlarmoPanel implements KioskPlugin {
     private final Map<String, Panel> panels = new LinkedHashMap<String, Panel>();
     private PluginHost host;
     private ActionSync actions;
+    private final House house = new House(new House.Link() {
+        @Override public void ask(Map<String, Object> message, Answer answer) { AlarmoPanel.this.ask(message, answer); }
+        @Override public void follow(String entity) { host.subscribe("ha.entity." + entity); }
+        @Override public void unfollow(String entity) { host.unsubscribe("ha.entity." + entity); }
+        @Override public void changed() { publish(); }
+        @Override public void answered() { listen(); }
+        @Override public void later() { retrySoon(); }
+    });
     private ScheduledExecutorService timer;
     private Texts texts = new Texts("en");
     private String language = "auto";
@@ -126,6 +134,7 @@ public final class AlarmoPanel implements KioskPlugin {
             panel.forget();
         }
         panels.clear();
+        house.place(false);
         pad = null;
         padPanel = null;
         list = null;
@@ -178,6 +187,9 @@ public final class AlarmoPanel implements KioskPlugin {
             host.subscribe("ha.entity." + id);
         }
         windows(data);
+        Object houses = ((Map<?, ?>) data.get("cards")).get("house-modes");
+        house.place(houses instanceof Collection && !((Collection<?>) houses).isEmpty());
+        speak();
         if (panels.isEmpty()) {
             asking++;
             listen();
@@ -226,16 +238,19 @@ public final class AlarmoPanel implements KioskPlugin {
                 }
             });
         }
-        if (language.equals("auto")) {
-            ask(message("get_config"), new Answer() {
-                @Override public void ok(Object data) {
-                    Object spoken = data instanceof Map ? ((Map<?, ?>) data).get("language") : null;
-                    if (spoken instanceof String && language.equals("auto")) texts = new Texts((String) spoken);
-                    publish();
-                }
-                @Override public void failed(String code) {}
-            });
-        }
+    }
+
+    /** Asks Home Assistant for its language, unless the user chose one. */
+    private void speak() {
+        if (!language.equals("auto") || panels.isEmpty() && !house.placed()) return;
+        ask(message("get_config"), new Answer() {
+            @Override public void ok(Object data) {
+                Object spoken = data instanceof Map ? ((Map<?, ?>) data).get("language") : null;
+                if (spoken instanceof String && language.equals("auto")) texts = new Texts((String) spoken);
+                publish();
+            }
+            @Override public void failed(String code) {}
+        });
     }
 
     /** Each entity's area. */
@@ -284,10 +299,10 @@ public final class AlarmoPanel implements KioskPlugin {
         publish();
     }
 
-    /** Hears the events of the integrations that have a panel here, and no others. */
+    /** Hears the events of the integrations that have a card here, and no others. */
     private void listen() {
         for (final Backend backend : Backend.values()) {
-            boolean used = false;
+            boolean used = backend == Backend.HOUSE_MODES && house.here();
             for (Panel panel : panels.values()) used |= panel.backend == backend;
             if (used == subscribed.contains(backend)) continue;
             if (!used) {
@@ -356,6 +371,7 @@ public final class AlarmoPanel implements KioskPlugin {
             String id = event.substring("ks.ha.entity.".length());
             Panel panel = panels.get(id);
             if (panel != null) entity(panel, payload);
+            else if (house.follows(id)) house.entity(id, payload);
             else if (listed.containsKey(id)) {
                 listed.put(id, payload);
                 updateList();
@@ -374,7 +390,8 @@ public final class AlarmoPanel implements KioskPlugin {
             Object data = body instanceof Map ? ((Map<?, ?>) body).get("data") : null;
             if (data instanceof Map) alarmo(backend, (Map<?, ?>) data);
         } else if ("resubscribed".equals(type) || "overflow".equals(type)) {
-            connect();
+            if (!panels.isEmpty()) connect();
+            house.load();
         } else if ("ended".equals(type)) {
             subscribed.remove(backend);
             retrySoon();
@@ -531,6 +548,7 @@ public final class AlarmoPanel implements KioskPlugin {
     private void alarmo(Backend backend, Map<?, ?> data) {
         String area = area(data.get("area_id"));
         String event = String.valueOf(data.get("event"));
+        if (backend == Backend.HOUSE_MODES && event.equals("failed_to_arm")) house.refused(Panel.ids(data.get("open_sensors")));
         for (Panel panel : panels.values()) {
             if (panel.backend != backend || !same(area, panel.area)) continue;
             if (event.equals("arm") || event.equals("disarm")) {
@@ -586,6 +604,10 @@ public final class AlarmoPanel implements KioskPlugin {
         Object raw = arguments.get("args");
         if (stopped || !(raw instanceof List)) return;
         List<?> args = (List<?>) raw;
+        if (command.equals("house")) {
+            if (!args.isEmpty()) house.choose(String.valueOf(args.get(0)), System.currentTimeMillis());
+            return;
+        }
         Panel panel = args.isEmpty() ? null : panels.get(String.valueOf(args.get(0)));
         if (panel == null) return;
         String value = args.size() > 1 ? String.valueOf(args.get(1)) : "";
@@ -775,7 +797,7 @@ public final class AlarmoPanel implements KioskPlugin {
 
     private void watch(String id) {
         if (listed.containsKey(id)) return;
-        boolean follows = panels.size() + listed.size() < MAX_ENTITIES;
+        boolean follows = panels.size() + house.follows() + listed.size() < MAX_ENTITIES;
         listed.put(id, null);
         if (follows) host.subscribe("ha.entity." + id);
     }
@@ -833,6 +855,7 @@ public final class AlarmoPanel implements KioskPlugin {
             if (panel.error != null && now >= panel.errorUntil) { panel.error = null; changed = true; }
             if (panel.lastMode != null && now >= panel.lastUntil) { panel.forget(); changed = true; }
         }
+        changed |= house.tick(now);
         stillThere(now);
         if (pad != null && now >= padUntil) closePad();
         if (list != null && !listAlarm && now >= listUntil) closeList();
@@ -871,6 +894,7 @@ public final class AlarmoPanel implements KioskPlugin {
         for (Panel panel : panels.values()) list.add(panel.data(texts));
         Map<String, Object> data = new HashMap<String, Object>();
         data.put("panels", list);
+        if (house.placed()) data.put("house", house.data(texts));
         data.put("t", texts.all());
         published = System.currentTimeMillis();
         host.publishCardData("alarmo", data);
@@ -883,13 +907,13 @@ public final class AlarmoPanel implements KioskPlugin {
         language = chosen instanceof String ? (String) chosen : "auto";
         // Until Home Assistant has said which language it speaks, the kiosk's own.
         texts = new Texts(language.equals("auto") ? Locale.getDefault().getLanguage() : language);
-        if (!panels.isEmpty()) {
-            if (language.equals("auto")) connect();
+        if (!panels.isEmpty() || house.placed()) {
+            speak();
             publish();
         }
     }
 
-    private interface Answer {
+    interface Answer {
         void ok(Object data);
         void failed(String code);
     }
