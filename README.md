@@ -1,91 +1,90 @@
 # Alarmo Panel
 
-Une carte [Alarmo](https://github.com/nielsfaber/alarmo) pour les native dashboards de [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite), inspirée d'[alarmo-card](https://github.com/nielsfaber/alarmo-card).
+An [Alarmo](https://github.com/nielsfaber/alarmo) card for the native dashboards of [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite), inspired by [alarmo-card](https://github.com/nielsfaber/alarmo-card).
 
-- Boutons de mode, avec un voyant vert ou rouge selon que le mode est prêt à armer
-- Clavier dans la carte ou dans une fenêtre
-- Compte à rebours des délais d'entrée et de sortie
-- Capteurs bloquants, déclencheurs et ignorés, avec leur état
-- Options « Sans délai » et « Ignorer capteurs », et « Armer quand même » après un refus
+- A button for each arm mode, with a green or red dot that says whether it is ready to arm
+- A keypad in the card or in a popup
+- A countdown for exit and entry delays
+- The sensors that block arming, triggered the alarm or are bypassed, with their state
+- **Skip delay** and **Bypass sensors** for the next arming, and **Arm anyway** after a refusal
+- Card texts in English and French
 
-Il faut Kiosk Satellite 2026.12.32 ou plus récent et l'intégration Alarmo dans Home Assistant.
+It needs Kiosk Satellite 2026.12.32 or later and the Alarmo integration in Home Assistant.
 
 ## Installation
 
-<!-- Avant publication : remplacez VOTRE-COMPTE/VOTRE-DEPOT partout par votre dépôt. -->
+### Community Plugins (Recommended)
 
-### Community Plugins (recommandé)
+Alarmo Panel is listed in [Community Plugins](https://kiosksatellite.com/plugins/). Use the button below to open it in your Kiosk Satellite and install it.
 
-Alarmo Panel figure dans [Community Plugins](https://kiosksatellite.com/plugins/). Le bouton l'ouvre dans votre Kiosk Satellite pour l'installer.
+[![Install in Kiosk Satellite](https://kiosksatellite.com/img/badges/plugin-add.svg)](https://kiosksatellite.com/redirect/plugin/?repository=nyok92/KS-alarmo-panel-card)
 
-[![Install in Kiosk Satellite](https://kiosksatellite.com/img/badges/plugin-add.svg)](https://kiosksatellite.com/redirect/plugin/?repository=VOTRE-COMPTE/VOTRE-DEPOT)
+Or search for `Alarmo Panel` in **Settings > Plugin Manager > Browse plugins** in Kiosk Satellite.
 
-Ou cherchez `Alarmo Panel` dans **Settings > Plugin Manager > Browse plugins**.
+### Manual
 
-### Manuelle
+1. Open **Settings > Plugin Manager** in Kiosk Satellite and turn on **Enable Plugins**.
+2. Choose **Add plugin**, paste `https://github.com/nyok92/KS-alarmo-panel-card` and choose **Preview**.
+3. Review the plugin and choose **Trust and install**.
 
-1. Ouvrez **Settings > Plugin Manager** dans Kiosk Satellite et activez **Enable Plugins**.
-2. Choisissez **Add plugin**, collez `https://github.com/VOTRE-COMPTE/VOTRE-DEPOT` puis **Preview**.
-3. Vérifiez le plugin et choisissez **Trust and install**.
+## Use
 
-## Données
+1. Turn the plugin on and add the **Alarmo** card, under **Controls**, to a native dashboard.
+2. Pick the `alarm_control_panel` entity Alarmo created.
+3. Type the code, then tap a mode.
 
-Le plugin ne parle qu'à votre Home Assistant, par la connexion de Kiosk Satellite. Il n'envoie rien ailleurs. Il n'est affilié ni à Alarmo ni à Kiosk Satellite.
+## Settings
 
-## Utilisation
+The plugin has one setting, **Card language**: `auto` (the language of Home Assistant), `fr` or `en`. Each card has its own settings:
 
-1. Activez le plugin, puis ajoutez la carte **Alarmo** (groupe Controls) à un native dashboard.
-2. Choisissez l'entité `alarm_control_panel` créée par Alarmo.
-3. Tapez le code, puis le mode voulu.
-
-**Modes affichés** remplace la liste par défaut : seuls les modes ajoutés ont un bouton, dans cet ordre. Une ligne `arming`, `pending` ou `triggered` ne change que le texte, l'icône et la couleur de cet état. **Bouton visible** limite un bouton à `disarmed` (alarme désarmée) ou `armed` (tout autre état).
-
-## Réglages
-
-Le plugin a un réglage, **Langue des textes** : `auto` (celle de Home Assistant), `fr` ou `en`. Chaque carte a les siens :
-
-| Réglage | Effet |
+| Setting | What it does |
 | --- | --- |
-| Entité Alarmo | L'alarme à piloter |
-| Nom | Remplace le nom de l'entité |
-| Clavier | Quand un code est requis, toujours visible, dans une fenêtre ou masqué |
-| Taille des touches | De 44 à 120, 56 par défaut |
-| Hauteur des boutons de mode | De 48 à 140, 64 par défaut |
-| Options d'armement | Affiche « Sans délai » et « Ignorer capteurs » |
-| Capteurs bloquants et déclencheurs | Affiche les capteurs qui empêchent l'armement ou ont déclenché l'alarme |
-| Capteurs ignorés | Les signale quand l'alarme est armée |
-| Voyant prêt à armer | Point vert ou rouge sur chaque mode |
-| Modes affichés | Choix, ordre, textes, icônes et couleurs des boutons |
+| Alarmo entity | The alarm to control |
+| Name | Replaces the entity's name |
+| Keypad | When a code is needed, always, in a popup or hidden |
+| Key size | 44 to 120, 56 by default |
+| Mode button height | 48 to 140, 64 by default |
+| Arming options | Shows **Skip delay** and **Bypass sensors** |
+| Blocking and triggering sensors | Shows the sensors that prevent arming or set off the alarm |
+| Bypassed sensors | Names them while the alarm is armed |
+| Ready to arm indicator | A green or red dot on each mode |
+| Modes shown | Which buttons show, their order, texts, icons and colors |
 
-## Sécurité du code
+**Modes shown** replaces the default list: only the modes you add have a button, in that order. A row for `arming`, `pending` or `triggered` only changes the text, icon and color of that state. **Show the button** limits a button to `disarmed` (the alarm is disarmed) or `armed` (any other state).
 
-Kiosk Satellite écrit les arguments des commandes de plugin dans son journal. Chaque touche envoie donc un jeton aléatoire, renouvelé après chaque chiffre, et jamais le chiffre. Le code reste en mémoire : il est effacé à l'envoi ou après 30 secondes sans appui. Pour « Armer quand même », le dernier code d'armement est gardé 5 minutes au plus.
+## Data and security
 
-Si Alarmo utilise un code **texte**, la carte ouvre la boîte de saisie de Kiosk Satellite, où le code est **visible à l'écran** pendant la frappe.
+The plugin talks only to your Home Assistant, through Kiosk Satellite's connection. It sends nothing anywhere else.
 
-## Développement
+Kiosk Satellite writes the arguments of plugin commands to its log. So a key sends a random token that changes after each digit, never the digit itself. The code is kept in memory only and is cleared when it is sent or after 30 seconds without a key press. For **Arm anyway**, the last arming code is kept for up to 5 minutes.
+
+If Alarmo uses a **text** code, the card opens Kiosk Satellite's text dialog, where the code is **readable on screen** while you type it.
+
+## Development
 
 ```sh
-export ANDROID_HOME=/chemin/vers/android-sdk
-python3 tools/make_templates.py   # écrit assets/cards/*.json
+export ANDROID_HOME=/path/to/android-sdk
+python3 tools/make_templates.py   # writes assets/cards/*.json
 python3 tools/test.py             # tests
 python3 tools/build.py            # dist/alarmo-panel-<version>.zip
 ```
 
-- `src/ks/alarmo/AlarmoPanel.java` : échanges avec Home Assistant et commandes de la carte
-- `src/ks/alarmo/Panel.java` : état d'une alarme et données lues par la carte
-- `src/ks/alarmo/Keypad.java` : jetons des touches
-- `src/ks/alarmo/Texts.java` : textes français et anglais
-- `tools/make_templates.py` : dessin de la carte et de sa fenêtre. Ne modifiez pas les JSON à la main
+- `src/ks/alarmo/AlarmoPanel.java`: Home Assistant and the card's commands
+- `src/ks/alarmo/Panel.java`: the state of one alarm and the data its card reads
+- `src/ks/alarmo/Keypad.java`: the tokens of the keys
+- `src/ks/alarmo/Texts.java`: the English and French texts
+- `tools/make_templates.py`: how the card and its popup look. Do not edit the JSON files by hand
 
-Publier une release GitHub lance `.github/workflows/build.yml`, qui construit et joint le paquet.
+Publishing a GitHub release runs `.github/workflows/build.yml`, which builds the package and attaches it.
 
-## Crédits
+## Credits
 
-- [alarmo-card](https://github.com/nielsfaber/alarmo-card) de nielsfaber (Apache-2.0), dont cette carte reprend les fonctions, l'ordre des modes et leurs icônes. Le code et le dessin ont été réécrits pour Kiosk Satellite.
-- [Alarmo](https://github.com/nielsfaber/alarmo) de nielsfaber, l'intégration Home Assistant que la carte pilote.
-- [Kiosk Satellite Community SDK](https://github.com/jxlarrea/kiosk-satellite-plugins) (Apache-2.0), dont viennent le dossier `sdk/`, le workflow et une partie de `tools/`.
+- [alarmo-card](https://github.com/nielsfaber/alarmo-card) by nielsfaber (Apache-2.0). This card follows its features, mode order and icons. The code and the drawing were rewritten for Kiosk Satellite.
+- [Alarmo](https://github.com/nielsfaber/alarmo) by nielsfaber, the Home Assistant integration the card controls.
+- [Kiosk Satellite Community SDK](https://github.com/jxlarrea/kiosk-satellite-plugins) (Apache-2.0), the source of `sdk/`, the workflow and part of `tools/`.
 
-## Licence
+This plugin is not affiliated with Alarmo or Kiosk Satellite.
+
+## License
 
 [Apache-2.0](LICENSE)

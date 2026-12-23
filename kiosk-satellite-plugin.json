@@ -7,56 +7,56 @@
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.32",
   "entryClass": "ks.alarmo.AlarmoPanel",
-  "description": "Une carte Alarmo pour les native dashboards : modes d'armement, clavier, compte à rebours, capteurs bloquants et options d'armement. Nécessite l'intégration Alarmo dans Home Assistant.",
+  "description": "An Alarmo card for native dashboards: arm modes, keypad, countdown, blocking sensors and arming options. Needs the Alarmo integration in Home Assistant.",
   "author": "nyok92",
   "license": "Apache-2.0",
   "capabilities": ["dashboard.card", "host.read", "ha"],
   "settings": [
-    {"key": "language", "type": "select", "title": "Langue des textes", "options": ["auto", "fr", "en"], "default": "auto", "description": "auto suit la langue de Home Assistant."}
+    {"key": "language", "type": "select", "title": "Card language", "options": ["auto", "fr", "en"], "default": "auto", "description": "auto follows the language of Home Assistant."}
   ],
   "commands": [
-    {"id": "mode", "title": "Carte : changer de mode"},
-    {"id": "key", "title": "Carte : touche du clavier"},
-    {"id": "erase", "title": "Carte : effacer le code"},
-    {"id": "option", "title": "Carte : option d'armement"},
-    {"id": "forceArm", "title": "Carte : armer quand même"}
+    {"id": "mode", "title": "Card: change mode"},
+    {"id": "key", "title": "Card: keypad key"},
+    {"id": "erase", "title": "Card: erase the code"},
+    {"id": "option", "title": "Card: arming option"},
+    {"id": "forceArm", "title": "Card: arm anyway"}
   ],
   "dashboard": {
     "cards": [
       {
         "key": "alarmo",
         "name": "Alarmo",
-        "description": "Arme et désarme Alarmo, avec clavier, compte à rebours et capteurs.",
+        "description": "Arms and disarms Alarmo, with a keypad, a countdown and sensors.",
         "icon": "mdi:shield-home",
         "group": "controls",
         "template": "cards/alarmo.json",
-        "popup": {"template": "cards/alarmo-popup.json", "name": "Alarme", "icon": "mdi:shield-home"},
+        "popup": {"template": "cards/alarmo-popup.json", "name": "Alarm", "icon": "mdi:shield-home"},
         "size": {"columns": 12, "rows": "auto"},
         "settings": [
-          {"key": "entity", "type": "entity", "name": "Entité Alarmo", "domains": ["alarm_control_panel"]},
-          {"key": "name", "type": "text", "name": "Nom", "placeholder": "Celui de l'entité"},
-          {"key": "keypad", "type": "select", "name": "Clavier", "default": "auto", "options": [
-            {"value": "auto", "label": "Quand un code est requis"},
-            {"value": "always", "label": "Toujours visible"},
-            {"value": "popup", "label": "Dans une fenêtre"},
-            {"value": "hidden", "label": "Masqué"}
+          {"key": "entity", "type": "entity", "name": "Alarmo entity", "domains": ["alarm_control_panel"]},
+          {"key": "name", "type": "text", "name": "Name", "placeholder": "From the entity"},
+          {"key": "keypad", "type": "select", "name": "Keypad", "default": "auto", "options": [
+            {"value": "auto", "label": "When a code is needed"},
+            {"value": "always", "label": "Always"},
+            {"value": "popup", "label": "In a popup"},
+            {"value": "hidden", "label": "Hidden"}
           ]},
-          {"key": "key_size", "type": "number", "name": "Taille des touches", "min": 44, "max": 120, "step": 4, "default": 56},
-          {"key": "button_size", "type": "number", "name": "Hauteur des boutons de mode", "min": 48, "max": 140, "step": 4, "default": 64},
-          {"key": "show_options", "type": "switch", "name": "Options d'armement", "default": true},
-          {"key": "show_messages", "type": "switch", "name": "Capteurs bloquants et déclencheurs", "default": true},
-          {"key": "show_bypassed", "type": "switch", "name": "Capteurs ignorés", "default": true},
-          {"key": "show_ready", "type": "switch", "name": "Voyant prêt à armer", "default": true},
+          {"key": "key_size", "type": "number", "name": "Key size", "min": 44, "max": 120, "step": 4, "default": 56},
+          {"key": "button_size", "type": "number", "name": "Mode button height", "min": 48, "max": 140, "step": 4, "default": 64},
+          {"key": "show_options", "type": "switch", "name": "Arming options", "default": true},
+          {"key": "show_messages", "type": "switch", "name": "Blocking and triggering sensors", "default": true},
+          {"key": "show_bypassed", "type": "switch", "name": "Bypassed sensors", "default": true},
+          {"key": "show_ready", "type": "switch", "name": "Ready to arm indicator", "default": true},
           {
-            "key": "modes", "type": "list", "name": "Modes affichés (vide = tous)", "addTitle": "Ajouter un mode", "maxItems": 9,
+            "key": "modes", "type": "list", "name": "Modes shown (empty = all)", "addTitle": "Add mode", "maxItems": 9,
             "row": {"title": "state", "subtitle": ["label", "state_label"], "icon": "icon"},
             "fields": [
-              {"key": "state", "type": "select", "title": "Mode ou état", "options": ["disarmed", "armed_away", "armed_home", "armed_night", "armed_vacation", "armed_custom_bypass", "arming", "pending", "triggered"]},
-              {"key": "label", "type": "string", "title": "Texte du bouton"},
-              {"key": "icon", "type": "icon", "title": "Icône du bouton"},
-              {"key": "state_label", "type": "string", "title": "Texte de l'état"},
-              {"key": "color", "type": "color", "title": "Couleur (blanc = par défaut)"},
-              {"key": "show", "type": "select", "title": "Bouton visible", "options": ["always", "disarmed", "armed"]}
+              {"key": "state", "type": "select", "title": "Mode or state", "options": ["disarmed", "armed_away", "armed_home", "armed_night", "armed_vacation", "armed_custom_bypass", "arming", "pending", "triggered"]},
+              {"key": "label", "type": "string", "title": "Button text"},
+              {"key": "icon", "type": "icon", "title": "Button icon"},
+              {"key": "state_label", "type": "string", "title": "State text"},
+              {"key": "color", "type": "color", "title": "Color (white = default)"},
+              {"key": "show", "type": "select", "title": "Show the button", "options": ["always", "disarmed", "armed"]}
             ]
           }
         ]
