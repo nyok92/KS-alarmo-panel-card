@@ -1,6 +1,6 @@
 # Alarmo Panel
 
-An [Alarmo](https://github.com/nielsfaber/alarmo) card for the native dashboards of [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite), inspired by [alarmo-card](https://github.com/nielsfaber/alarmo-card).
+An alarm card for the native dashboards of [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite), inspired by [alarmo-card](https://github.com/nielsfaber/alarmo-card). It works with [Alarmo](https://github.com/nielsfaber/alarmo) and with [House Modes & Alarm Center](https://github.com/Ltek/house-modes-alarm-center).
 
 - A button for each arm mode, with a green or red dot that says whether it is ready to arm
 - A keypad in the card or in a popup that opens when a mode needs the code
@@ -11,7 +11,14 @@ An [Alarmo](https://github.com/nielsfaber/alarmo) card for the native dashboards
 - Alarmo's actions, its notifications and automations, in the plugin's settings: change, add and delete them
 - Card texts in English and French
 
-It needs Kiosk Satellite 2026.12.32 or later and the Alarmo integration in Home Assistant.
+It needs Kiosk Satellite 2026.12.32 or later and one of these integrations in Home Assistant:
+
+| Integration | What works |
+| --- | --- |
+| [Alarmo](https://github.com/nielsfaber/alarmo) | Everything here |
+| [House Modes & Alarm Center](https://github.com/Ltek/house-modes-alarm-center) | Everything here, for its alarm partitions. Its House Modes are not shown: the card arms and disarms a partition directly |
+
+The plugin finds out which integration an entity belongs to by itself. There is nothing to set. Where this page says Alarmo, it means either.
 
 ## Installation
 
@@ -32,7 +39,7 @@ Or search for `Alarmo Panel` in **Settings > Plugin Manager > Browse plugins** i
 ## Use
 
 1. Turn the plugin on and add the **Alarmo** card, under **Controls**, to a native dashboard.
-2. Pick the `alarm_control_panel` entity Alarmo created.
+2. Pick the `alarm_control_panel` entity Alarmo or House Modes & Alarm Center created.
 3. Type the code, then tap a mode.
 
 ## Settings
@@ -51,9 +58,9 @@ Both answer the alarms that have a card on one of this kiosk's native dashboards
 
 While the page is kept, a display someone turns off comes back on. The plugin does not hold people on the page: they can still open another one. A native dashboard with **Return when idle** on goes back to its own view after its time, so turn that off on the dashboard you open, or let it return to the same view.
 
-### Alarmo actions
+### Alarm actions
 
-The **Alarmo actions** group shows what Alarmo has under **Actions** in Home Assistant.
+The **Alarm actions** group shows what Alarmo has under **Actions** in Home Assistant, or House Modes & Alarm Center under **Alarm Events**.
 
 1. In Home Assistant, create a user for the kiosk that is not an administrator, log in as that user and create a long-lived access token under **Security** in its profile.
 2. Paste the token in **Home Assistant token** and press **Check**. Fill in **Home Assistant address** if the check cannot find it.
@@ -61,7 +68,7 @@ The **Alarmo actions** group shows what Alarmo has under **Actions** in Home Ass
 4. Change, add or delete actions, then press **Save**. Only what you changed goes to Alarmo, and deleting asks first.
 
 - Changes stay on the kiosk until you press **Save**. With fleet management, press it on one kiosk only.
-- An action with several triggers, several notifications or a text over 512 characters is marked **Managed in Alarmo**. Here you can rename, switch or delete it. The rest of it stays as it is.
+- An action with several triggers, several notifications or a text over 512 characters is marked **Managed in Home Assistant**. Here you can rename, switch or delete it. The rest of it stays as it is.
 - If an action was changed in Alarmo after the list was loaded, saving a change to it stops and asks you to load again.
 - The page holds 32 actions.
 
@@ -71,7 +78,7 @@ Each card has its own settings:
 
 | Setting | What it does |
 | --- | --- |
-| Alarmo entity | The alarm to control |
+| Alarm entity | The alarm to control |
 | Name | Replaces the entity's name |
 | Keypad | When a code is needed, always, in a popup or hidden |
 | Key size | 44 to 120, 56 by default |
@@ -112,6 +119,7 @@ python3 tools/build.py            # dist/alarmo-panel-<version>.zip
 ```
 
 - `src/ks/alarmo/AlarmoPanel.java`: Home Assistant and the card's commands
+- `src/ks/alarmo/Backend.java`: the names each integration uses
 - `src/ks/alarmo/Panel.java`: the state of one alarm and the data its card reads
 - `src/ks/alarmo/Keypad.java`: the tokens of the keys
 - `src/ks/alarmo/CodePad.java`: the keypad popup
@@ -126,10 +134,10 @@ Publishing a GitHub release runs `.github/workflows/build.yml`, which builds the
 ## Credits
 
 - [alarmo-card](https://github.com/nielsfaber/alarmo-card) by nielsfaber (Apache-2.0). This card follows its features, mode order and icons. The code and the drawing were rewritten for Kiosk Satellite.
-- [Alarmo](https://github.com/nielsfaber/alarmo) by nielsfaber, the Home Assistant integration the card controls.
+- [Alarmo](https://github.com/nielsfaber/alarmo) by nielsfaber and [House Modes & Alarm Center](https://github.com/Ltek/house-modes-alarm-center) by Ltek, the Home Assistant integrations the card controls.
 - [Kiosk Satellite Community SDK](https://github.com/jxlarrea/kiosk-satellite-plugins) (Apache-2.0), the source of `sdk/`, the workflow and part of `tools/`.
 
-This plugin is not affiliated with Alarmo or Kiosk Satellite.
+This plugin is not affiliated with Alarmo, House Modes & Alarm Center or Kiosk Satellite.
 
 ## License
 

@@ -356,12 +356,12 @@
            "visible": "=p.code == 'text' && m.state != 'disarmed'",
            "tap": {
             "action": "perform-action",
-            "perform_action": "alarmo.arm",
             "input": {
              "type": "text",
              "title": "=t.code",
              "required": true
             },
+            "perform_action": "=p.domain + '.arm'",
             "data": {
              "entity_id": "=p.id",
              "code": "=value",
@@ -424,12 +424,12 @@
            "visible": "=p.code == 'text' && m.state == 'disarmed'",
            "tap": {
             "action": "perform-action",
-            "perform_action": "alarmo.disarm",
             "input": {
              "type": "text",
              "title": "=t.code",
              "required": true
             },
+            "perform_action": "=p.domain + '.disarm'",
             "data": {
              "entity_id": "=p.id",
              "code": "=value"
@@ -563,12 +563,12 @@
            "visible": "=p.code == 'text' && m.state != 'disarmed'",
            "tap": {
             "action": "perform-action",
-            "perform_action": "alarmo.arm",
             "input": {
              "type": "text",
              "title": "=t.code",
              "required": true
             },
+            "perform_action": "=p.domain + '.arm'",
             "data": {
              "entity_id": "=p.id",
              "code": "=value",
@@ -631,12 +631,12 @@
            "visible": "=p.code == 'text' && m.state == 'disarmed'",
            "tap": {
             "action": "perform-action",
-            "perform_action": "alarmo.disarm",
             "input": {
              "type": "text",
              "title": "=t.code",
              "required": true
             },
+            "perform_action": "=p.domain + '.disarm'",
             "data": {
              "entity_id": "=p.id",
              "code": "=value"

@@ -19,8 +19,8 @@ import me.jxl.kiosk.plugins.OverlaySpec;
 import me.jxl.kiosk.plugins.PluginHost;
 
 /**
- * Feeds the Alarmo card. The template draws, this class talks to Alarmo: it follows the entities the cards name, hears
- * Alarmo's events, keeps the code being typed and publishes what the cards show as {@code data.alarmo}.
+ * Feeds the Alarmo card. The template draws, this class talks to Alarmo, or to House Modes &amp; Alarm Center, which is
+ * built on it (see {@link Backend}): it follows the entities the cards name, hears the alarm's events, keeps the code being typed and publishes what the cards show as {@code data.alarmo}.
  */
 public final class AlarmoPanel implements KioskPlugin {
     static final long CODE_MS = 30_000;
@@ -45,7 +45,6 @@ public final class AlarmoPanel implements KioskPlugin {
     private static final int MAX_ENTITIES = 16;
     private static final int MAX_PANELS = 8;
     private static final int MAX_CODE = 32;
-    private static final String EVENTS = "alarmo";
 
     private final Map<String, Panel> panels = new LinkedHashMap<String, Panel>();
     private PluginHost host;
@@ -64,7 +63,12 @@ public final class AlarmoPanel implements KioskPlugin {
     private boolean trying;
     private long kept;
     private boolean stopped;
-    private boolean subscribed;
+    private final Set<Backend> subscribed = java.util.EnumSet.noneOf(Backend.class);
+    /** The entities of each integration that answered, for the question numbered [asking]. */
+    private final Map<Backend, Map<String, String>> answers = new java.util.EnumMap<Backend, Map<String, String>>(Backend.class);
+    private int asking;
+    private int waiting;
+    private boolean unsure;
     private boolean publishing;
     private long published;
     private long retryAt;
@@ -86,7 +90,14 @@ public final class AlarmoPanel implements KioskPlugin {
 
     @Override public synchronized void start(PluginHost host, Map<String, Object> settings) {
         this.host = host;
-        actions = new ActionSync(host);
+        actions = new ActionSync(host) {
+            @Override Backend preferred() {
+                synchronized (AlarmoPanel.this) {
+                    for (Panel panel : panels.values()) if (panel.backend != null) return panel.backend;
+                    return null;
+                }
+            }
+        };
         actions.configure(settings);
         ScheduledThreadPoolExecutor pool = new ScheduledThreadPoolExecutor(1);
         pool.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
@@ -168,8 +179,8 @@ public final class AlarmoPanel implements KioskPlugin {
         }
         windows(data);
         if (panels.isEmpty()) {
-            if (subscribed) host.haUnsubscribe(EVENTS);
-            subscribed = false;
+            asking++;
+            listen();
         } else {
             connect();
         }
@@ -200,34 +211,21 @@ public final class AlarmoPanel implements KioskPlugin {
 
     // ── Alarmo ─────────────────────────────────────────────────────
 
-    /** Hears Alarmo's events and learns which area each entity is. Runs again until every panel is known. */
+    /** Asks each integration for its entities. Runs again until every panel is known. */
     private void connect() {
-        if (!subscribed) {
-            subscribed = true;
-            try {
-                host.haSubscribe(EVENTS, message("alarmo_updated"), new PluginHost.CommandCallback() {
-                    @Override public void onResult(boolean ok, Object data, String error) {
-                        if (ok) return;
-                        synchronized (AlarmoPanel.this) { subscribed = false; }
-                        retrySoon();
-                    }
-                });
-            } catch (IllegalStateException busy) {
-                subscribed = false;
-                retrySoon();
-            }
-        }
-        ask(message("alarmo/entities"), new Answer() {
-            @Override public void ok(Object data) { areas(data); }
-            @Override public void failed(String code) {
-                // Home Assistant answers unknown_command while Alarmo is not loaded.
-                if (code.equals("unknown_command")) {
-                    for (Panel panel : panels.values()) panel.problem = "no_alarmo";
-                    publish();
+        final int round = ++asking;
+        answers.clear();
+        waiting = Backend.values().length;
+        unsure = false;
+        for (final Backend backend : Backend.values()) {
+            ask(message(backend.command("entities")), new Answer() {
+                @Override public void ok(Object data) { answered(round, backend, areas(data)); }
+                @Override public void failed(String code) {
+                    if (round == asking && !Backend.missing(code)) unsure = true;
+                    answered(round, backend, null);
                 }
-                retrySoon();
-            }
-        });
+            });
+        }
         if (language.equals("auto")) {
             ask(message("get_config"), new Answer() {
                 @Override public void ok(Object data) {
@@ -240,25 +238,77 @@ public final class AlarmoPanel implements KioskPlugin {
         }
     }
 
-    private void areas(Object data) {
+    /** Each entity's area. */
+    private static Map<String, String> areas(Object data) {
         Map<String, String> areas = new HashMap<String, String>();
         if (data instanceof Collection) {
             for (Object row : (Collection<?>) data) {
                 if (row instanceof Map) areas.put(String.valueOf(((Map<?, ?>) row).get("entity_id")), area(((Map<?, ?>) row).get("area_id")));
             }
         }
+        return areas;
+    }
+
+    /** Once every integration has answered, gives each panel to the one that has it. [areas] is null for one that is not there. */
+    private void answered(int round, Backend backend, Map<String, String> areas) {
+        if (round != asking) return;
+        if (areas != null) answers.put(backend, areas);
+        if (--waiting > 0) return;
         boolean missing = false;
         for (Panel panel : panels.values()) {
-            panel.known = areas.containsKey(panel.id);
-            panel.area = areas.get(panel.id);
-            panel.problem = panel.known ? null : "not_alarmo";
-            missing |= !panel.known;
+            Backend owner = null;
+            for (Map.Entry<Backend, Map<String, String>> answer : answers.entrySet()) {
+                if (answer.getValue().containsKey(panel.id)) owner = answer.getKey();
+            }
+            if (owner == null) {
+                missing = true;
+                // An answer that did not come says nothing about whose panel it is.
+                if (unsure) continue;
+                panel.known = false;
+                panel.backend = null;
+                panel.problem = answers.isEmpty() ? "no_alarmo" : "not_alarmo";
+                continue;
+            }
+            panel.known = true;
+            panel.backend = owner;
+            panel.area = answers.get(owner).get(panel.id);
+            panel.problem = null;
+        }
+        listen();
+        for (Panel panel : panels.values()) {
             if (!panel.known) continue;
             fetchReady(panel);
             if (panel.counting()) fetchCountdown(panel);
         }
         if (missing) retrySoon();
         publish();
+    }
+
+    /** Hears the events of the integrations that have a panel here, and no others. */
+    private void listen() {
+        for (final Backend backend : Backend.values()) {
+            boolean used = false;
+            for (Panel panel : panels.values()) used |= panel.backend == backend;
+            if (used == subscribed.contains(backend)) continue;
+            if (!used) {
+                subscribed.remove(backend);
+                host.haUnsubscribe(backend.domain);
+                continue;
+            }
+            subscribed.add(backend);
+            try {
+                host.haSubscribe(backend.domain, message(backend.updates()), new PluginHost.CommandCallback() {
+                    @Override public void onResult(boolean ok, Object data, String error) {
+                        if (ok) return;
+                        synchronized (AlarmoPanel.this) { subscribed.remove(backend); }
+                        retrySoon();
+                    }
+                });
+            } catch (IllegalStateException busy) {
+                subscribed.remove(backend);
+                retrySoon();
+            }
+        }
     }
 
     /** The master alarm is area 0 in the entity list and null in the events. */
@@ -268,7 +318,7 @@ public final class AlarmoPanel implements KioskPlugin {
     }
 
     private void fetchReady(final Panel panel) {
-        ask(about("alarmo/ready_to_arm_modes", panel), new Answer() {
+        ask(about("ready_to_arm_modes", panel), new Answer() {
             @Override public void ok(Object data) {
                 Object modes = data instanceof Map ? ((Map<?, ?>) data).get("modes") : null;
                 panel.ready = modes instanceof Collection ? (Collection<?>) modes : null;
@@ -279,7 +329,7 @@ public final class AlarmoPanel implements KioskPlugin {
     }
 
     private void fetchCountdown(final Panel panel) {
-        ask(about("alarmo/countdown", panel), new Answer() {
+        ask(about("countdown", panel), new Answer() {
             @Override public void ok(Object data) {
                 if (!(data instanceof Map) || !panel.counting()) return;
                 double remaining = number(((Map<?, ?>) data).get("remaining"));
@@ -310,18 +360,24 @@ public final class AlarmoPanel implements KioskPlugin {
                 listed.put(id, payload);
                 updateList();
             }
-        } else if (event.equals("ks.ha.subscription." + EVENTS)) {
-            Object type = payload.get("type");
-            if ("event".equals(type)) {
-                Object body = payload.get("event");
-                Object data = body instanceof Map ? ((Map<?, ?>) body).get("data") : null;
-                if (data instanceof Map) alarmo((Map<?, ?>) data);
-            } else if ("resubscribed".equals(type) || "overflow".equals(type)) {
-                connect();
-            } else if ("ended".equals(type)) {
-                subscribed = false;
-                retrySoon();
+        } else if (event.startsWith("ks.ha.subscription.")) {
+            for (Backend backend : Backend.values()) {
+                if (event.equals("ks.ha.subscription." + backend.domain)) heard(backend, payload);
             }
+        }
+    }
+
+    private void heard(Backend backend, Map<String, Object> payload) {
+        Object type = payload.get("type");
+        if ("event".equals(type)) {
+            Object body = payload.get("event");
+            Object data = body instanceof Map ? ((Map<?, ?>) body).get("data") : null;
+            if (data instanceof Map) alarmo(backend, (Map<?, ?>) data);
+        } else if ("resubscribed".equals(type) || "overflow".equals(type)) {
+            connect();
+        } else if ("ended".equals(type)) {
+            subscribed.remove(backend);
+            retrySoon();
         }
     }
 
@@ -472,11 +528,11 @@ public final class AlarmoPanel implements KioskPlugin {
         synchronized (this) { if (!stopped) host.status(what + ": " + error, true); }
     }
 
-    private void alarmo(Map<?, ?> data) {
+    private void alarmo(Backend backend, Map<?, ?> data) {
         String area = area(data.get("area_id"));
         String event = String.valueOf(data.get("event"));
         for (Panel panel : panels.values()) {
-            if (!panel.known || !same(area, panel.area)) continue;
+            if (panel.backend != backend || !same(area, panel.area)) continue;
             if (event.equals("arm") || event.equals("disarm")) {
                 if (padPanel != panel) panel.clearCode();
                 panel.error = null;
@@ -571,6 +627,11 @@ public final class AlarmoPanel implements KioskPlugin {
     }
 
     private void send(final Panel panel, String mode, String code, boolean skipDelay, boolean force) {
+        if (panel.backend == null) {
+            // The windows open from the entity's state alone, before anyone has said whose it is.
+            fail(panel, "failed");
+            return;
+        }
         Map<String, Object> data = new HashMap<String, Object>();
         data.put("entity_id", panel.id);
         data.put("code", code);
@@ -594,7 +655,7 @@ public final class AlarmoPanel implements KioskPlugin {
         if (listPanel == panel) closeList();
 
         Map<String, Object> message = message("call_service");
-        message.put("domain", "alarmo");
+        message.put("domain", panel.backend.domain);
         message.put("service", disarm ? "disarm" : "arm");
         message.put("service_data", data);
         ask(message, new Answer() {
@@ -861,8 +922,8 @@ public final class AlarmoPanel implements KioskPlugin {
         return message;
     }
 
-    private static Map<String, Object> about(String type, Panel panel) {
-        Map<String, Object> message = message(type);
+    private static Map<String, Object> about(String name, Panel panel) {
+        Map<String, Object> message = message(panel.backend.command(name));
         message.put("entity_id", panel.id);
         return message;
     }

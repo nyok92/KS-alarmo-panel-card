@@ -3,11 +3,11 @@
   "apiVersion": 1,
   "id": "alarmo-panel",
   "name": "Alarmo Panel",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.32",
   "entryClass": "ks.alarmo.AlarmoPanel",
-  "description": "An Alarmo card for native dashboards: arm modes, keypad, countdown, blocking sensors and arming options. Needs the Alarmo integration in Home Assistant.",
+  "description": "An alarm card for native dashboards: arm modes, keypad, countdown, blocking sensors and arming options. Needs Alarmo or House Modes & Alarm Center in Home Assistant.",
   "author": "nyok92",
   "license": "Apache-2.0",
   "icon": "icon.png",
@@ -18,19 +18,19 @@
     {"key": "alarm_page", "type": "action", "title": "Page to open", "default": {}, "description": "Choose Go to a dashboard view, then a native dashboard and its view. Leave it empty to stay on the current page.", "visibleWhen": {"key": "wake_on_alarm", "equals": true}},
     {"key": "keep_on", "type": "boolean", "title": "Keep the page on screen during the alarm", "default": false, "description": "Holds off the screensaver and keeps the display on until the alarm ends.", "visibleWhen": {"key": "wake_on_alarm", "equals": true}},
     {"key": "keep_minutes", "type": "number", "title": "Keep it for at most", "default": 60, "min": 5, "max": 720, "step": 5, "unit": "min", "description": "Then the screensaver and the display follow their own settings again, even if the alarm is still on.", "visibleWhen": {"key": "keep_on", "equals": true}},
-    {"key": "ha_url", "type": "string", "title": "Home Assistant address", "default": "", "group": "Alarmo actions", "description": "Such as http://192.168.1.10:8123. Leave it empty to use the address Home Assistant knows itself by."},
-    {"key": "ha_token", "type": "secret", "title": "Home Assistant token", "default": "", "group": "Alarmo actions", "description": "A long-lived access token. Alarmo only accepts changes with one. Prefer a user of its own that is not an administrator."},
-    {"key": "actions", "type": "list", "title": "Actions", "default": [], "group": "Alarmo actions", "addTitle": "Add action", "maxItems": 32,
-      "description": "The actions in Alarmo. Changes here reach Alarmo with Save to Alarmo.",
+    {"key": "ha_url", "type": "string", "title": "Home Assistant address", "default": "", "group": "Alarm actions", "description": "Such as http://192.168.1.10:8123. Leave it empty to use the address Home Assistant knows itself by."},
+    {"key": "ha_token", "type": "secret", "title": "Home Assistant token", "default": "", "group": "Alarm actions", "description": "A long-lived access token. The alarm only accepts changes with one. Prefer a user of its own that is not an administrator."},
+    {"key": "actions", "type": "list", "title": "Actions", "default": [], "group": "Alarm actions", "addTitle": "Add action", "maxItems": 32,
+      "description": "The actions in Alarmo, or the Alarm Events in House Modes & Alarm Center. Changes here reach them with Save.",
       "row": {"title": "name", "subtitle": "event"},
       "fields": [
         {"key": "name", "type": "string", "title": "Name", "required": true},
         {"key": "enabled", "type": "boolean", "title": "Enabled", "default": true},
-        {"key": "advanced", "type": "boolean", "title": "Managed in Alarmo", "description": "Set by the plugin for an action with options this page does not have. Only its name, Enabled and deleting it work here."},
+        {"key": "advanced", "type": "boolean", "title": "Managed in Home Assistant", "description": "Set by the plugin for an action with options this page does not have. Only its name, Enabled and deleting it work here."},
         {"key": "kind", "type": "select", "title": "Type", "options": ["Notification", "Action"], "visibleWhen": {"key": "advanced", "equals": false}},
         {"key": "id", "type": "string", "title": "ID", "visibleWhen": {"key": "kind", "equals": "none"}},
         {"key": "event", "type": "select", "title": "When", "options": ["Alarm is armed", "Alarm is disarmed", "Alarm is triggered", "Alarm is no longer triggered", "Arming failed", "Exit delay starts", "Entry delay starts"], "visibleWhen": {"key": "advanced", "equals": false}},
-        {"key": "area", "type": "string", "title": "Area", "choices": "plugin", "emptyText": "Load the actions from Alarmo first.", "description": "Empty is the whole alarm.", "visibleWhen": {"key": "advanced", "equals": false}},
+        {"key": "area", "type": "string", "title": "Area", "choices": "plugin", "emptyText": "Load the actions first.", "description": "Empty is the whole alarm.", "visibleWhen": {"key": "advanced", "equals": false}},
         {"key": "armed_away", "type": "boolean", "title": "Only when armed away", "visibleWhen": {"key": "advanced", "equals": false}},
         {"key": "armed_home", "type": "boolean", "title": "Only when armed home", "visibleWhen": {"key": "advanced", "equals": false}},
         {"key": "armed_night", "type": "boolean", "title": "Only when armed night", "visibleWhen": {"key": "advanced", "equals": false}},
@@ -38,7 +38,7 @@
         {"key": "armed_custom_bypass", "type": "boolean", "title": "Only when armed custom", "visibleWhen": {"key": "advanced", "equals": false}},
         {"key": "target", "type": "string", "title": "Notify", "choices": "plugin", "emptyText": "Enter a token, then refresh.", "required": true, "visibleWhen": {"key": "kind", "equals": "Notification"}},
         {"key": "title", "type": "string", "title": "Title", "visibleWhen": {"key": "kind", "equals": "Notification"}},
-        {"key": "message", "type": "string", "title": "Message", "required": true, "description": "Alarmo fills in {{open_sensors}}, {{bypassed_sensors}}, {{arm_mode}}, {{changed_by}} and {{delay}}.", "visibleWhen": {"key": "kind", "equals": "Notification"}},
+        {"key": "message", "type": "string", "title": "Message", "required": true, "description": "The alarm fills in {{open_sensors}}, {{bypassed_sensors}}, {{arm_mode}}, {{changed_by}} and {{delay}}.", "visibleWhen": {"key": "kind", "equals": "Notification"}},
         {"key": "steps", "type": "list", "title": "Steps", "addTitle": "Add step", "maxItems": 16, "minItems": 1, "visibleWhen": {"key": "kind", "equals": "Action"},
           "row": {"title": "service", "subtitle": "entity"},
           "fields": [
@@ -49,9 +49,9 @@
       ]}
   ],
   "buttons": [
-    {"id": "checkToken", "title": "Check the address and token", "label": "Check", "group": "Alarmo actions"},
-    {"id": "loadActions", "title": "Load from Alarmo", "label": "Load", "group": "Alarmo actions", "description": "Replaces the list, with any change you have not saved."},
-    {"id": "saveActions", "title": "Save to Alarmo", "label": "Save", "group": "Alarmo actions", "description": "Sends your changes to Alarmo. It asks before it deletes an action."}
+    {"id": "checkToken", "title": "Check the address and token", "label": "Check", "group": "Alarm actions"},
+    {"id": "loadActions", "title": "Load from Home Assistant", "label": "Load", "group": "Alarm actions", "description": "Replaces the list, with any change you have not saved."},
+    {"id": "saveActions", "title": "Save to Home Assistant", "label": "Save", "group": "Alarm actions", "description": "Sends your changes to the alarm. It asks before it deletes an action."}
   ],
   "commands": [
     {"id": "testAlarm", "title": "Try the alarm screen"},
@@ -68,13 +68,13 @@
       {
         "key": "alarmo",
         "name": "Alarmo",
-        "description": "Arms and disarms Alarmo, with a keypad, a countdown and sensors.",
+        "description": "Arms and disarms Alarmo or House Modes & Alarm Center, with a keypad, a countdown and sensors.",
         "icon": "mdi:shield-home",
         "group": "controls",
         "template": "cards/alarmo.json",
         "size": {"columns": 12, "rows": "auto"},
         "settings": [
-          {"key": "entity", "type": "entity", "name": "Alarmo entity", "domains": ["alarm_control_panel"]},
+          {"key": "entity", "type": "entity", "name": "Alarm entity", "domains": ["alarm_control_panel"]},
           {"key": "name", "type": "text", "name": "Name", "placeholder": "From the entity"},
           {"key": "keypad", "type": "select", "name": "Keypad", "default": "auto", "options": [
             {"value": "auto", "label": "When a code is needed"},

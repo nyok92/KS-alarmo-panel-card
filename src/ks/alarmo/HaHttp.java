@@ -60,8 +60,8 @@ class HaHttp {
             int status = connection.getResponseCode();
             if (status == 401) throw new IOException("Home Assistant refused the token. Paste it again, and check that its user is active and may log in from this address.");
             if (status == 403) throw new IOException("Home Assistant blocks this kiosk. Look for its address in ip_bans.yaml.");
-            if (status == 404) throw new IOException("Alarmo or Home Assistant is not at this address.");
-            if (status == 400) throw new IOException("Alarmo refused the change.");
+            if (status == 404) throw new IOException("The alarm's integration is not at this address.");
+            if (status == 400) throw new IOException("Home Assistant refused the change.");
             if (status >= 300 && status < 400) throw new IOException("This address leads to another one. Enter the final address.");
             if (status != 200) throw new IOException("Home Assistant answered with error " + status + ".");
             InputStream in = connection.getInputStream();

@@ -39,6 +39,9 @@ class ActionSync {
     private volatile Map<?, ?> loaded;
     private Set<String> areas = Collections.emptySet();
 
+    /** Where the actions are. Only the job thread uses it. */
+    private Backend source = Backend.ALARMO;
+
     /** A save that waits for the person to agree to removals. */
     private String asking;
     private Actions.Plan asked;
@@ -93,6 +96,7 @@ class ActionSync {
             job(run, new Job() {
                 @Override public String work(String run) throws Exception {
                     if ("actions.area".equals(payload.get("key"))) {
+                        find();
                         loadAreas();
                         return "The areas are up to date.";
                     }
@@ -100,6 +104,39 @@ class ActionSync {
                     return "The list is up to date.";
                 }
             });
+        }
+    }
+
+    /** The integration the cards on this kiosk use, or null if there is none yet. */
+    Backend preferred() { return null; }
+
+    private static final class Missing extends IOException {
+        Missing() { super("Neither Alarmo nor House Modes & Alarm Center is available in Home Assistant."); }
+    }
+
+    /** Settles where the actions are: with the cards' alarm, else with the first integration that has one. */
+    private void find() throws Exception {
+        List<Backend> order = new ArrayList<Backend>(java.util.Arrays.asList(Backend.values()));
+        Backend first = preferred();
+        if (first != null) {
+            order.remove(first);
+            order.add(0, first);
+        }
+        Backend found = null;
+        for (Backend backend : order) {
+            Object entities;
+            try { entities = ask(backend.command("entities")); }
+            catch (Missing absent) { continue; }
+            // One that was disabled since Home Assistant started still answers, with no entities.
+            boolean active = entities instanceof List && !((List<?>) entities).isEmpty();
+            if (found == null || active) found = backend;
+            if (active) break;
+        }
+        if (found == null) throw new Missing();
+        if (found != source) {
+            // The list is from the other one. Saving it here would mix the two up.
+            loaded = null;
+            source = found;
         }
     }
 
@@ -113,12 +150,13 @@ class ActionSync {
 
     /** Reads Alarmo's actions into the list, over anything changed there. */
     private String load() throws Exception {
+        find();
         loadAreas();
-        Map<?, ?> automations = map(ask("alarmo/automations"));
+        Map<?, ?> automations = map(ask(source.command("automations")));
         List<Object> next = Actions.rows(automations);
         if (!next.equals(rows)) {
             try { host.updateSettings(Collections.<String, Object>singletonMap("actions", next)); }
-            catch (IllegalArgumentException large) { throw new IOException("Alarmo has more actions than this page can hold. Change them in Alarmo's own panel."); }
+            catch (IllegalArgumentException large) { throw new IOException("There are more actions than this page can hold. Change them in Home Assistant."); }
             rows = next;
         }
         loaded = automations;
@@ -128,25 +166,25 @@ class ActionSync {
         }
         return automations.size() > next.size()
             ? "Loaded the first " + next.size() + " of " + automations.size() + " actions."
-            : "Loaded " + count(next.size()) + " from Alarmo.";
+            : "Loaded " + count(next.size()) + " from " + source.title + ".";
     }
 
     private String save(String run) throws Exception {
-        if (loaded == null) throw new IOException("Load the actions from Alarmo first.");
+        if (loaded == null) throw new IOException("Load the actions first.");
         http();
         final Actions.Plan plan = Actions.plan(loaded, rows, areas);
-        if (plan.size() == 0) return "Alarmo already has these actions.";
+        if (plan.size() == 0) return source.title + " already has these actions.";
         // Someone may have used Alarmo's own panel since.
-        Map<?, ?> now = map(ask("alarmo/automations"));
+        Map<?, ?> now = map(ask(source.command("automations")));
         for (String id : plan.touched) {
             if (!Json.write(sorted(now.get(id))).equals(Json.write(sorted(loaded.get(id))))) {
-                throw new IOException("An action was changed in Alarmo in the meantime. Load the actions again, then make your changes.");
+                throw new IOException("An action was changed in Home Assistant in the meantime. Load the actions again, then make your changes.");
             }
         }
         if (plan.removals.isEmpty()) return send(run, plan);
         StringBuilder names = new StringBuilder();
         for (String name : plan.removed) names.append("\n\u2022 ").append(name.length() > 60 ? name.substring(0, 60) : name);
-        String question = "Alarmo will no longer run:" + names;
+        String question = source.title + " will no longer run:" + names;
         if (host.confirmSetup(run, "Delete " + count(plan.removals.size()) + "?", question.length() > 900 ? question.substring(0, 900) : question, "Delete")) {
             asking = run;
             asked = plan;
@@ -163,7 +201,7 @@ class ActionSync {
             all.addAll(plan.creations);
             for (Map<String, Object> change : all) {
                 host.setupResult(run, "running", "Saving " + (done + 1) + " of " + all.size());
-                http.post("/api/alarmo/automations", change);
+                http.post(source.api("automations"), change);
                 done++;
                 // Alarmo names a new action after the second it was made in, and a second one would replace it.
                 if (!change.containsKey("automation_id") && done < all.size()) pause();
@@ -171,7 +209,7 @@ class ActionSync {
         } catch (IOException failed) {
             if (done == 0) throw failed;
             String shows = "";
-            try { load(); shows = " The list shows what Alarmo has now."; } catch (IOException unreachable) { loaded = null; }
+            try { load(); shows = " The list shows what Home Assistant has now."; } catch (IOException unreachable) { loaded = null; }
             throw new IOException("Saved " + done + " of " + plan.size() + " changes. " + failed.getMessage() + shows);
         }
         load();
@@ -179,7 +217,7 @@ class ActionSync {
         if (!plan.creations.isEmpty()) parts.add(plan.creations.size() + " created");
         if (!plan.updates.isEmpty()) parts.add(plan.updates.size() + " changed");
         if (!plan.removals.isEmpty()) parts.add(plan.removals.size() + " deleted");
-        StringBuilder message = new StringBuilder("Saved to Alarmo: ");
+        StringBuilder message = new StringBuilder("Saved to " + source.title + ": ");
         for (String part : parts) message.append(message.charAt(message.length() - 1) == ' ' ? "" : ", ").append(part);
         return message.append('.').toString();
     }
@@ -189,7 +227,7 @@ class ActionSync {
     // ── What the pickers offer ─────────────────────────────────────
 
     private void loadAreas() throws Exception {
-        Map<?, ?> config = map(ask("alarmo/config")), found = map(ask("alarmo/areas"));
+        Map<?, ?> config = map(ask(source.command("config"))), found = map(ask(source.command("areas")));
         Map<?, ?> master = config.get("master") instanceof Map ? (Map<?, ?>) config.get("master") : Collections.emptyMap();
         boolean whole = Boolean.TRUE.equals(master.get("enabled")) && found.size() > 1;
         List<Map<String, Object>> choices = new ArrayList<Map<String, Object>>();
@@ -285,7 +323,8 @@ class ActionSync {
                 host.haCall(message, new PluginHost.CommandCallback() {
                     @Override public void onResult(boolean ok, Object data, String error) {
                         answer[0] = data;
-                        if (!ok) answer[1] = String.valueOf(error);
+                        Object code = data instanceof Map ? ((Map<?, ?>) data).get("code") : null;
+                        if (!ok) answer[1] = code instanceof String ? code : String.valueOf(error);
                         waiting.countDown();
                     }
                 });
@@ -298,8 +337,8 @@ class ActionSync {
         if (!waiting.await(35, TimeUnit.SECONDS)) throw new IOException("Home Assistant did not answer.");
         if (answer[1] == null) return answer[0];
         String error = (String) answer[1];
-        if (error.startsWith("unknown_command")) throw new IOException("Alarmo is not available in Home Assistant.");
-        if (error.startsWith("too_large")) throw new IOException("Alarmo has more actions than this page can hold. Change them in Alarmo's own panel.");
+        if (Backend.missing(error.split(":")[0])) throw new Missing();
+        if (error.startsWith("too_large")) throw new IOException("There are more actions than this page can hold. Change them in Home Assistant.");
         throw new IOException("Home Assistant could not be reached.");
     }
 
@@ -360,7 +399,7 @@ class ActionSync {
         if (value instanceof Map) return (Map<?, ?>) value;
         // Home Assistant sends an empty object as {}, but be sure.
         if (value instanceof List && ((List<?>) value).isEmpty()) return Collections.emptyMap();
-        throw new IOException("Alarmo's answer could not be read.");
+        throw new IOException("Home Assistant's answer could not be read.");
     }
     private static String text(Object value) { return value instanceof String ? (String) value : ""; }
 }

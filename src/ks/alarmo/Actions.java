@@ -174,7 +174,7 @@ final class Actions {
                 continue;
             }
             Object automation = automations.get(id);
-            if (!(automation instanceof Map) || !kept.add(id)) throw new Refused("\u201c" + name + "\u201d is no longer the action Alarmo has. Load the actions again.");
+            if (!(automation instanceof Map) || !kept.add(id)) throw new Refused("\u201c" + name + "\u201d is no longer the action Home Assistant has. Load the actions again.");
             Map<String, Object> before = row(id, (Map<?, ?>) automation);
             Map<String, Object> change = new LinkedHashMap<String, Object>();
             if (!name.equals(before.get("name"))) change.put("name", name);
@@ -204,7 +204,7 @@ final class Actions {
             plan.touched.add(id);
         }
         if (automations.size() + plan.creations.size() - plan.removals.size() > MAX_ROWS && !plan.creations.isEmpty()) {
-            throw new Refused("This page holds " + MAX_ROWS + " actions. Add more in Alarmo's own panel.");
+            throw new Refused("This page holds " + MAX_ROWS + " actions. Add more in Home Assistant.");
         }
         return plan;
     }

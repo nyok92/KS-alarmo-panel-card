@@ -16,6 +16,8 @@ import me.jxl.kiosk.plugins.PluginHost;
 /** Plays Home Assistant and Alarmo for the plugin. Writes what it published to build/scenes.json for the preview. */
 public final class AlarmoPanelTest {
     static final String HOME = "alarm_control_panel.maison", GARAGE = "alarm_control_panel.garage";
+    /** The integration being played, and another one that has a panel too, or "none". */
+    static String domain = "alarmo", second = "none";
     static final Map<String, Object> scenes = new LinkedHashMap<String, Object>();
 
     static final class Host implements PluginHost {
@@ -30,6 +32,7 @@ public final class AlarmoPanelTest {
         boolean open, listing, awake;
         String blocking = "card", triggering = "card";
         final List<String> screen = new ArrayList<String>();
+        final java.util.Set<String> heard = new java.util.TreeSet<String>();
         final List<String> followed = new ArrayList<String>();
         String refuse;
         List<String> cards = new ArrayList<String>(Arrays.asList(HOME, GARAGE));
@@ -46,20 +49,23 @@ public final class AlarmoPanelTest {
         @Override public void subscribe(String event) { followed.add(event); check(followed.size() <= 17, "followed entities"); }
         @Override public void unsubscribe(String event) { check(followed.remove(event), "unsubscribe " + event); }
         @Override public void haSubscribe(String key, Map<String, Object> m, CommandCallback done) {
-            check(m.get("type").equals("alarmo_updated"), "subscription");
+            check(m.get("type").equals(key + "_updated") && (key.equals(domain) || key.equals(second)), "subscription " + m);
+            heard.add(key);
             if (missing != null) done.onResult(false, map("code", missing), missing); else done.onResult(true, null, null);
         }
-        @Override public void haUnsubscribe(String key) {}
+        @Override public void haUnsubscribe(String key) { heard.remove(key); }
         @Override public void haCall(Map<String, Object> m, CommandCallback done) {
             if (busy > 0) { busy--; throw new IllegalStateException("At most 8 KS commands may be pending"); }
             String type = (String) m.get("type");
-            if (type.startsWith("alarmo/") && missing != null) { done.onResult(false, map("code", missing), missing); return; }
-            if (type.equals("alarmo/entities")) done.onResult(true, Arrays.asList(
+            if (type.contains("/") && !type.startsWith(domain + "/") && !type.startsWith(second + "/")) { done.onResult(false, map("code", "unknown_command"), "unknown_command: Unknown command."); return; }
+            if (type.startsWith(second + "/")) { done.onResult(true, Arrays.asList(map("entity_id", "alarm_control_panel.autre", "area_id", "5")), null); return; }
+            if (type.contains("/") && missing != null) { done.onResult(false, map("code", missing), missing); return; }
+            if (type.equals(domain + "/entities")) done.onResult(true, Arrays.asList(
                 map("entity_id", GARAGE, "area_id", "17000"), map("entity_id", HOME, "area_id", 0)), null);
-            else if (type.equals("alarmo/ready_to_arm_modes")) done.onResult(true, map("modes", Arrays.asList("armed_home", "armed_night")), null);
-            else if (type.equals("alarmo/countdown")) done.onResult(true, map("delay", 60, "remaining", remaining), null);
+            else if (type.equals(domain + "/ready_to_arm_modes")) done.onResult(true, map("modes", Arrays.asList("armed_home", "armed_night")), null);
+            else if (type.equals(domain + "/countdown")) done.onResult(true, map("delay", 60, "remaining", remaining), null);
             else if (type.equals("get_config")) done.onResult(true, map("language", language), null);
-            else { services.add(m); if (refuse != null) event(refuse, null); done.onResult(true, map(), null); }
+            else { check(m.get("type").equals("call_service") && m.get("domain").equals(domain), "service " + m); services.add(m); if (refuse != null) event(refuse, null); done.onResult(true, map(), null); }
         }
         @Override public synchronized void publishCardData(String key, Map<String, Object> data) {
             times.add(System.currentTimeMillis());
@@ -96,7 +102,7 @@ public final class AlarmoPanelTest {
     static void event(String name, Object area, Object... more) {
         Map<String, Object> data = map("event", name, "area_id", area);
         data.putAll(map(more));
-        plugin.onEvent("ks.ha.subscription.alarmo", map("type", "event", "event", map("data", data)));
+        plugin.onEvent("ks.ha.subscription." + domain, map("type", "event", "event", map("data", data)));
     }
     static void run(String command, String... args) {
         host.commandLog.add(command + " " + Arrays.asList(args)); // What Kiosk Satellite writes to its log.
@@ -115,8 +121,22 @@ public final class AlarmoPanelTest {
         scenes.put(name, host.data);
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        // Threads still running would keep a failed test from ending.
+        try {
+            run(args);
+            domain = "house_modes";
+            run(new String[0]);
+            both();
+            System.exit(0);
+        }
+        catch (Throwable failed) { failed.printStackTrace(); System.exit(1); }
+    }
+
+    private static void run(String[] args) throws Exception {
+        host = null;
         boot(new Host());
+        host.commandLog.clear();
         state(HOME, "disarmed");
         state(GARAGE, "disarmed", "code_format", null, "supported_features", 2);
         Map<?, ?> p = host.panel(HOME);
@@ -381,7 +401,7 @@ public final class AlarmoPanelTest {
         host.cards = Arrays.asList(HOME, "alarm_control_panel.autre");
         plugin.onEvent("ks.cards.settings", map());
         check(host.panel(GARAGE) == null, "garage left");
-        check(host.panel("alarm_control_panel.autre").get("problem").equals("Cette entité n'appartient pas à Alarmo"), "unknown to Alarmo");
+        check(host.panel("alarm_control_panel.autre").get("problem").equals("Cette entité ne vient ni d'Alarmo ni de House Modes & Alarm Center"), "unknown to Alarmo");
         check(host.said.length() == 0, "nothing logged: " + host.said);
         plugin.stop();
 
@@ -390,7 +410,7 @@ public final class AlarmoPanelTest {
         late.missing = "unknown_command";
         boot(late);
         state(HOME, "disarmed");
-        check(host.panel(HOME).get("problem").equals("Alarmo est indisponible dans Home Assistant"), "Alarmo missing");
+        check(host.panel(HOME).get("problem").equals("L'intégration d'alarme est indisponible dans Home Assistant"), "Alarmo missing");
         late.missing = null;
         plugin.tick(System.currentTimeMillis() + AlarmoPanel.RECONNECT_MS + 1);
         check(host.panel(HOME).get("problem").equals(""), "found once it is loaded");
@@ -405,7 +425,38 @@ public final class AlarmoPanelTest {
             out.write(json(scenes));
             out.close();
         }
-        System.out.println("AlarmoPanelTest: ok");
+        System.out.println("AlarmoPanelTest: ok with " + domain);
+    }
+
+    /** Both at once, as while someone moves from one to the other, and Alarmo disabled without a restart. */
+    static void both() throws Exception {
+        domain = "house_modes";
+        second = "alarmo";
+        Host host = new Host();
+        host.cards = Arrays.asList(HOME, "alarm_control_panel.autre");
+        boot(host);
+        state(HOME, "disarmed");
+        state("alarm_control_panel.autre", "disarmed");
+        check(host.panel(HOME).get("domain").equals("house_modes") && host.panel("alarm_control_panel.autre").get("domain").equals("alarmo"), "each panel has its own");
+        check(host.panel("alarm_control_panel.autre").get("problem").equals(""), "both work");
+        check(host.heard.toString().equals("[alarmo, house_modes]"), "both are heard");
+        plugin.onEvent("ks.ha.subscription.alarmo", map("type", "event", "event", map("data", map("event", "invalid_code_provided", "area_id", null))));
+        check(host.panel(HOME).get("error").equals(""), "the other alarm's events are not this one's");
+        host.cards = Arrays.asList(HOME);
+        plugin.onEvent("ks.cards.settings", map());
+        check(host.heard.toString().equals("[house_modes]"), "only what is used is heard");
+        plugin.stop();
+
+        second = "none";
+        host = new Host();
+        host.missing = "unknown_error";
+        boot(host);
+        state(HOME, "disarmed");
+        check(!host.panel(HOME).get("problem").equals(""), "one that is disabled is not there");
+        run("mode", HOME, "armed_home");
+        check(host.services.isEmpty() && !host.panel(HOME).get("error").equals(""), "and gets no command");
+        plugin.stop();
+        System.out.println("AlarmoPanelTest: both ok");
     }
 
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }

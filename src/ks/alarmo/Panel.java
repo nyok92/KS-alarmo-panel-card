@@ -26,7 +26,9 @@ final class Panel {
     final Keypad keypad = new Keypad();
     final StringBuilder code = new StringBuilder();
 
-    /** Alarmo's area, null for the master alarm. Only meaningful once [known]. */
+    /** The integration this entity is from, or null while that is not known. */
+    Backend backend;
+    /** Its area there, null for the master alarm. Only meaningful once [known]. */
     String area;
     boolean known;
     String problem;
@@ -150,6 +152,7 @@ final class Panel {
 
         Map<String, Object> data = new HashMap<String, Object>();
         data.put("id", id);
+        data.put("domain", (backend == null ? Backend.ALARMO : backend).domain);
         data.put("problem", problem == null ? (available ? "" : texts.get("offline")) : texts.get(problem));
         data.put("state", state);
         data.put("armed", armed);

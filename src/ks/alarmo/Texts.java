@@ -35,9 +35,9 @@ final class Texts {
         {"off", "Off", "Inactif"},
         {"unavailable", "Unavailable", "Indisponible"},
         {"code", "Code", "Code"},
-        {"no_entity", "Choose an Alarmo entity in the card's settings", "Choisissez une entité Alarmo dans les réglages de la carte"},
-        {"no_alarmo", "Alarmo is not available in Home Assistant", "Alarmo est indisponible dans Home Assistant"},
-        {"not_alarmo", "This entity does not belong to Alarmo", "Cette entité n'appartient pas à Alarmo"},
+        {"no_entity", "Choose an alarm entity in the card's settings", "Choisissez une entité d'alarme dans les réglages de la carte"},
+        {"no_alarmo", "The alarm integration is not available in Home Assistant", "L'intégration d'alarme est indisponible dans Home Assistant"},
+        {"not_alarmo", "This entity is not from Alarmo or House Modes & Alarm Center", "Cette entité ne vient ni d'Alarmo ni de House Modes & Alarm Center"},
         {"offline", "Alarm unavailable", "Alarme indisponible"},
     };
 

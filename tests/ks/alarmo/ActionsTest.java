@@ -36,8 +36,8 @@ public final class ActionsTest {
             if (path.equals("/api/services")) return "[{\"domain\":\"notify\",\"services\":{\"mobile_app_nyok\":{},\"send_message\":{}}},{\"domain\":\"light\",\"services\":{\"turn_on\":{\"name\":\"\\u00c9clairage\"},\"turn_off\":{}}}]";
             if (path.equals("/api/states")) return "[{\"entity_id\":\"notify.salon\",\"state\":\"unknown\",\"attributes\":{\"friendly_name\":\"Salon\"}},{\"entity_id\":\"sun.sun\",\"state\":\"x\",\"attributes\":{}}]";
             // The user of the token is not an administrator: Home Assistant answers the rest with 401.
-            if (!path.equals("/api/alarmo/automations")) throw new AssertionError("needs an administrator: " + path);
-            check(path.equals("/api/alarmo/automations") && method.equals("POST"), path);
+            if (!path.equals("/api/" + domain + "/automations")) throw new AssertionError("needs an administrator: " + path);
+            check(path.equals("/api/" + domain + "/automations") && method.equals("POST"), path);
             if (requests.size() == failAt) throw new IOException("Home Assistant could not be reached.");
             Map<String, Object> data = new LinkedHashMap<String, Object>((Map<String, Object>) Json.parse(body));
             requests.add(new LinkedHashMap<String, Object>(data));
@@ -92,11 +92,16 @@ public final class ActionsTest {
 
         @Override public void haCall(Map<String, Object> m, final CommandCallback done) {
             final String type = (String) m.get("type");
-            final Object answer = type.equals("alarmo/automations") ? Json.parse(Json.write(alarmo.automations))
-                : type.equals("alarmo/config") ? map("master", map("enabled", true, "name", "Maison"))
-                : type.equals("alarmo/areas") ? map("111", map("name", "Garage"), "222", map("name", "\u00c9tage"))
+            final Object answer = type.endsWith("/entities") ? (type.startsWith(domain + "/") ? Arrays.asList(map("entity_id", "alarm_control_panel.x", "area_id", 0)) : new ArrayList<Object>())
+                : type.equals(domain + "/automations") ? Json.parse(Json.write(alarmo.automations))
+                : type.equals(domain + "/config") ? map("master", map("enabled", true, "name", "Maison"))
+                : type.equals(domain + "/areas") ? map("111", map("name", "Garage"), "222", map("name", "\u00c9tage"))
                 : map("internal_url", "http://homeassistant.local:8123");
-            plugin.execute(new Runnable() { @Override public void run() { done.onResult(true, answer, null); } });
+            final boolean absent = type.contains("/") && !type.startsWith(domain + "/") && !type.startsWith(disabled + "/");
+            plugin.execute(new Runnable() { @Override public void run() {
+                if (absent) done.onResult(false, map("code", "unknown_command", "message", "Unknown command."), "unknown_command: Unknown command.");
+                else done.onResult(true, answer, null);
+            } });
         }
         @Override public void updateSettings(Map<String, Object> values) { written++; settings.putAll(values); }
         @Override public void setSettingChoices(String key, List<Map<String, Object>> list) { choices.put(key, list); }
@@ -113,6 +118,8 @@ public final class ActionsTest {
         List<Map<String, Object>> rows() { return (List<Map<String, Object>>) settings.get("actions"); }
     }
 
+    /** The integration being played, and one that was disabled without a restart and still answers. */
+    static String domain = "alarmo", title = "Alarmo", disabled = "none";
     static Host host;
     static ActionSync sync;
     static int runs;
@@ -146,7 +153,20 @@ public final class ActionsTest {
         host.settings.put("actions", next);
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        // Threads still running would keep a failed test from ending.
+        try {
+            run(args);
+            domain = "house_modes";
+            title = "House Modes & Alarm Center";
+            disabled = "alarmo";
+            run(args);
+            System.exit(0);
+        }
+        catch (Throwable failed) { failed.printStackTrace(); System.exit(1); }
+    }
+
+    private static void run(String[] args) throws Exception {
         json();
         http();
 
@@ -175,19 +195,19 @@ public final class ActionsTest {
         check(press("saveActions").startsWith("error: Load"), "nothing to compare with yet");
 
         // Loading, and saving what nobody changed.
-        check(press("loadActions").equals("success: Loaded 3 actions from Alarmo."), "load: " + host.outcome);
+        check(press("loadActions").equals("success: Loaded 3 actions from " + title + "."), "load: " + host.outcome);
         check(host.rows().get(0).get("target").equals("notify.mobile_app_nyok") && host.rows().get(0).get("area").equals("0"), "a notification");
         check(host.rows().get(1).get("armed_night").equals(true) && host.rows().get(1).get("event").equals("Alarm is triggered"), "an action");
         check(host.rows().get(2).get("advanced").equals(true) && host.rows().get(2).get("steps").equals(new ArrayList<Object>()), "one the page cannot hold");
         check(host.choices.get("actions.area").size() == 3 && host.choices.get("actions.area").get(0).get("label").equals("Maison"), "areas");
         check(host.choices.get("actions.target").size() == 2 && host.choices.get("actions.target").get(1).get("id").equals("notify.send_message@notify.salon"), "targets " + host.choices.get("actions.target"));
         check(host.choices.get("actions.steps.service").size() == 4, "services");
-        check(press("saveActions").equals("success: Alarmo already has these actions."), "nothing to save: " + host.outcome);
+        check(press("saveActions").equals("success: " + title + " already has these actions."), "nothing to save: " + host.outcome);
         check(Json.write(alarmo.automations).equals(original) && alarmo.requests.isEmpty(), "Alarmo is untouched");
 
         // Only what changed is sent, and what the page does not show survives.
         edit(0, "enabled", false);
-        check(press("saveActions").equals("success: Saved to Alarmo: 1 changed."), "switch: " + host.outcome);
+        check(press("saveActions").equals("success: Saved to " + title + ": 1 changed."), "switch: " + host.outcome);
         check(alarmo.requests.get(0).equals(map("enabled", false, "automation_id", "1")), "only the switch: " + alarmo.requests.get(0));
         edit(0, "message", "Nouveau \"texte\"\nligne", "title", "");
         press("saveActions");
@@ -205,9 +225,9 @@ public final class ActionsTest {
         edit(-1, "name", "Arm\u00e9e", "target", "notify.send_message@notify.salon", "message", "Arm\u00e9e par {{changed_by}}", "armed_away", true);
         edit(-1, "name", "Tout \u00e9teindre", "kind", "Action", "event", "Alarm is armed", "area", "222",
             "steps", Arrays.asList(map("service", "light.turn_off", "entity", "light.salon", "data", ""), map("service", "script.depart", "entity", "", "data", "{\"mode\": [1, true]}")));
-        check(press("saveActions").equals("success: Saved to Alarmo: 2 created."), "create: " + host.outcome);
+        check(press("saveActions").equals("success: Saved to " + title + ": 2 created."), "create: " + host.outcome);
         check(alarmo.automations.size() == 5 && host.rows().size() == 5 && !host.rows().get(3).get("id").equals(""), "both are there");
-        check(press("saveActions").equals("success: Alarmo already has these actions."), "and are not made again");
+        check(press("saveActions").equals("success: " + title + " already has these actions."), "and are not made again");
 
         // Mistakes are named before anything is sent.
         int before = alarmo.requests.size();
@@ -225,16 +245,16 @@ public final class ActionsTest {
         check(asked.startsWith("asks: Delete 1 action?") && asked.contains("Arm\u00e9e"), asked);
         check(send("settings.confirm", map("run", "run" + runs, "accepted", false)).contains("Nothing was saved") && alarmo.automations.size() == 5, "refused");
         press("saveActions");
-        check(send("settings.confirm", map("run", "run" + runs, "accepted", true)).equals("success: Saved to Alarmo: 1 deleted."), "deleted: " + host.outcome);
+        check(send("settings.confirm", map("run", "run" + runs, "accepted", true)).equals("success: Saved to " + title + ": 1 deleted."), "deleted: " + host.outcome);
         check(alarmo.automations.size() == 4 && !alarmo.automations.containsKey("1766490000"), "that one only");
 
         // Changed in Alarmo's own panel in the meantime.
         ((Map<String, Object>) alarmo.automations.get("1")).put("name", "Autre");
         edit(0, "enabled", true);
-        check(press("saveActions").contains("changed in Alarmo in the meantime"), "conflict: " + host.outcome);
+        check(press("saveActions").contains("changed in Home Assistant in the meantime"), "conflict: " + host.outcome);
         edit(0, "enabled", false);
         edit(1, "enabled", false);
-        check(press("saveActions").equals("success: Saved to Alarmo: 1 changed."), "another action is not a conflict");
+        check(press("saveActions").equals("success: Saved to " + title + ": 1 changed."), "another action is not a conflict");
         check(host.rows().get(0).get("name").equals("Autre"), "and the list catches up");
 
         // Home Assistant leaves halfway.
@@ -262,7 +282,7 @@ public final class ActionsTest {
         check(press("loadActions").startsWith("success"), "reading needs none");
         sync.stop();
         host.plugin.shutdownNow();
-        System.out.println("ActionsTest: ok");
+        System.out.println("ActionsTest: ok with " + domain);
     }
 
     static void json() {
@@ -305,8 +325,8 @@ public final class ActionsTest {
         thread.setDaemon(true);
         thread.start();
         HaHttp http = new HaHttp("http://127.0.0.1:" + server.getLocalPort(), "abc.def");
-        check(http.post("/api/alarmo/automations", map("enabled", true)).equals("true"), "answer");
-        check(seen.get(0).startsWith("POST /api/alarmo/automations ") && seen.get(0).contains("Authorization: Bearer abc.def") && seen.get(0).endsWith("{\"enabled\":true}"), seen.get(0));
+        check(http.post("/api/" + domain + "/automations", map("enabled", true)).equals("true"), "answer");
+        check(seen.get(0).startsWith("POST /api/" + domain + "/automations ") && seen.get(0).contains("Authorization: Bearer abc.def") && seen.get(0).endsWith("{\"enabled\":true}"), seen.get(0));
         for (String word : new String[] {"refused the token", "leads to another one"}) {
             try { http.get("/api/"); throw new AssertionError("no error"); }
             catch (IOException right) { check(right.getMessage().contains(word) && !right.getMessage().contains("abc.def"), right.getMessage()); }

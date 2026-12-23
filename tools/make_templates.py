@@ -58,13 +58,12 @@ def mode_button():
     press = {'action': 'navigate', 'navigation_path': f'={WINDOW} ? {ask_code} : {run}'}
     ask = {
         'action': 'perform-action',
-        'perform_action': "=m.state == 'disarmed' ? 'alarmo.disarm' : 'alarmo.arm'",
         'input': {'type': 'text', 'title': '=t.code', 'required': True},
     }
     # Home Assistant refuses keys a service does not know, so disarming has data of its own.
-    arm = {**ask, 'perform_action': 'alarmo.arm', 'data': {
+    arm = {**ask, 'perform_action': "=p.domain + '.arm'", 'data': {
         'entity_id': '=p.id', 'code': '=value', 'mode': '=m.state', 'skip_delay': '=p.skip_delay', 'force': '=p.force'}}
-    disarm = {**ask, 'perform_action': 'alarmo.disarm', 'data': {'entity_id': '=p.id', 'code': '=value'}}
+    disarm = {**ask, 'perform_action': "=p.domain + '.disarm'", 'data': {'entity_id': '=p.id', 'code': '=value'}}
     return {
         'type': 'column', 'align': 'stretch',
         'let': {
