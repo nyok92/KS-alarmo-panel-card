@@ -9,6 +9,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import me.jxl.kiosk.plugins.OverlayFactory;
+import me.jxl.kiosk.plugins.OverlaySpec;
 import me.jxl.kiosk.plugins.PluginHost;
 
 /** Plays Home Assistant and Alarmo for the plugin. Writes what it published to build/scenes.json for the preview. */
@@ -24,7 +26,9 @@ public final class AlarmoPanelTest {
         Map<String, Object> data = new HashMap<String, Object>();
         String missing, language = "fr-FR";
         double remaining = 30;
-        int busy;
+        int busy, opened;
+        boolean open;
+        String refuse;
         List<String> cards = new ArrayList<String>(Arrays.asList(HOME, GARAGE));
 
         @Override public void executeCommand(String c, Map<String, Object> a, CommandCallback done) {
@@ -50,12 +54,14 @@ public final class AlarmoPanelTest {
             else if (type.equals("alarmo/ready_to_arm_modes")) done.onResult(true, map("modes", Arrays.asList("armed_home", "armed_night")), null);
             else if (type.equals("alarmo/countdown")) done.onResult(true, map("delay", 60, "remaining", remaining), null);
             else if (type.equals("get_config")) done.onResult(true, map("language", language), null);
-            else { services.add(m); done.onResult(true, map(), null); }
+            else { services.add(m); if (refuse != null) event(refuse, null); done.onResult(true, map(), null); }
         }
         @Override public synchronized void publishCardData(String key, Map<String, Object> data) {
             times.add(System.currentTimeMillis());
             this.data = data;
         }
+        @Override public void showOverlay(String key, OverlaySpec spec, OverlayFactory factory) { open = true; opened++; }
+        @Override public void hideOverlay(String key) { open = false; }
         @Override public void showWindow(String a, String b, String c) {}
         @Override public void hideWindow() {}
         @Override public void log(String m) { said.append(m); }
@@ -180,6 +186,52 @@ public final class AlarmoPanelTest {
         for (int i = 0; i < 40; i++) { run("option", HOME, "force"); Thread.sleep(25); }
         Thread.sleep(150);
         for (int i = 10; i < host.times.size(); i++) check(host.times.get(i) - host.times.get(i - 10) >= 1000, "publish budget");
+
+        // The keypad window: it knows the mode, stays for a wrong code and closes once Alarmo takes one.
+        state(HOME, "disarmed");
+        run("ask", HOME, "armed_night", "56");
+        check(host.open && host.opened == 1, "the window opens");
+        int sent = host.services.size();
+        plugin.padKey(CodePad.SUBMIT);
+        check(host.services.size() == sent, "nothing to send yet");
+        for (char c : "99185".toCharArray()) plugin.padKey(c);
+        plugin.padKey(CodePad.ERASE);
+        check(host.panel(HOME).get("mask").equals("\u2022\u2022\u2022\u2022"), "typed and erased");
+        host.refuse = "invalid_code_provided";
+        plugin.padKey(CodePad.SUBMIT);
+        check(host.open && host.last().get("code").equals("9918"), "a wrong code leaves it open");
+        check(host.panel(HOME).get("error").equals("Code incorrect"), "and says so");
+        host.refuse = null;
+        for (char c : "7707".toCharArray()) plugin.padKey(c);
+        plugin.padKey(CodePad.SUBMIT);
+        check(!host.open && host.last().get("code").equals("7707") && host.last().get("mode").equals("armed_night"), "a good one closes it");
+        for (String line : host.commandLog) check(!line.contains("9918") && !line.contains("7707"), "no code in the log");
+
+        // The entry delay runs out while the code is being typed.
+        state(HOME, "pending", "arm_mode", "armed_away", "delay", 30);
+        run("ask", HOME, "disarmed", "56");
+        plugin.padKey('7');
+        state(HOME, "triggered", "arm_mode", "armed_away");
+        check(host.open && host.panel(HOME).get("mask").equals("\u2022"), "the digits stay");
+        state(HOME, "disarmed");
+        check(!host.open && host.panel(HOME).get("mask").equals(""), "disarmed elsewhere closes it");
+        run("ask", HOME, "armed_home", "what");
+        plugin.padKey('7');
+        plugin.onEvent("overlay.closed", map("key", "code"));
+        plugin.padKey('7');
+        check(host.panel(HOME).get("mask").equals(""), "a touch outside drops the code");
+        run("ask", HOME, "armed_home", "56");
+        plugin.tick(System.currentTimeMillis() + AlarmoPanel.PAD_MS + 1);
+        check(!host.open, "an abandoned window closes");
+
+        // Refused by a sensor for someone else's request: the code is asked for, then the sensors are bypassed.
+        event("failed_to_arm", null, "open_sensors", map("binary_sensor.porte_entree", "on"), "command", "arm_home");
+        run("forceArm", HOME, "popup", "56");
+        check(host.open, "asks for the code");
+        plugin.padKey('7');
+        plugin.padKey(CodePad.SUBMIT);
+        check(!host.open && host.last().get("force").equals(true) && host.last().get("mode").equals("armed_home"), "forced from the window");
+        plugin.tick(System.currentTimeMillis() + AlarmoPanel.RETRY_CODE_MS + 1);
 
         // Links from a dashboard hold anything.
         int before = host.services.size();

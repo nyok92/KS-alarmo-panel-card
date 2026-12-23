@@ -194,7 +194,7 @@
          "fill": "=tone",
          "tap": {
           "action": "navigate",
-          "navigation_path": "='ks://plugin/alarmo-panel/forceArm/' + encode(p.id)"
+          "navigation_path": "='ks://plugin/alarmo-panel/forceArm/' + encode(p.id) + '/' + encode(config.keypad == 'popup' ? 'popup' : 'card') + '/' + encode(ks)"
          },
          "child": {
           "type": "text",
@@ -278,8 +278,8 @@
            },
            "visible": "=p.code != 'text'",
            "tap": {
-            "action": "=config.keypad == 'popup' && p.code == 'number' ? 'popup' : 'navigate'",
-            "navigation_path": "='ks://plugin/alarmo-panel/mode/' + encode(p.id) + '/' + encode(m.state)"
+            "action": "navigate",
+            "navigation_path": "=config.keypad == 'popup' && p.code == 'number' ? 'ks://plugin/alarmo-panel/ask/' + encode(p.id) + '/' + encode(m.state) + '/' + encode(ks) : 'ks://plugin/alarmo-panel/mode/' + encode(p.id) + '/' + encode(m.state)"
            }
           },
           {
@@ -485,8 +485,8 @@
            },
            "visible": "=p.code != 'text'",
            "tap": {
-            "action": "=config.keypad == 'popup' && p.code == 'number' ? 'popup' : 'navigate'",
-            "navigation_path": "='ks://plugin/alarmo-panel/mode/' + encode(p.id) + '/' + encode(m.state)"
+            "action": "navigate",
+            "navigation_path": "=config.keypad == 'popup' && p.code == 'number' ? 'ks://plugin/alarmo-panel/ask/' + encode(p.id) + '/' + encode(m.state) + '/' + encode(ks) : 'ks://plugin/alarmo-panel/mode/' + encode(p.id) + '/' + encode(m.state)"
            }
           },
           {

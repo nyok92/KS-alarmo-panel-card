@@ -3,7 +3,7 @@
   "apiVersion": 1,
   "id": "alarmo-panel",
   "name": "Alarmo Panel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.32",
   "entryClass": "ks.alarmo.AlarmoPanel",
@@ -11,12 +11,13 @@
   "author": "nyok92",
   "license": "Apache-2.0",
   "icon": "icon.png",
-  "capabilities": ["dashboard.card", "host.read", "ha"],
+  "capabilities": ["dashboard.card", "host.read", "ha", "overlay"],
   "settings": [
     {"key": "language", "type": "select", "title": "Card language", "options": ["auto", "fr", "en"], "default": "auto", "description": "auto follows the language of Home Assistant."}
   ],
   "commands": [
     {"id": "mode", "title": "Card: change mode"},
+    {"id": "ask", "title": "Card: ask for the code"},
     {"id": "key", "title": "Card: keypad key"},
     {"id": "erase", "title": "Card: erase the code"},
     {"id": "option", "title": "Card: arming option"},
@@ -31,7 +32,6 @@
         "icon": "mdi:shield-home",
         "group": "controls",
         "template": "cards/alarmo.json",
-        "popup": {"template": "cards/alarmo-popup.json", "name": "Alarm", "icon": "mdi:shield-home"},
         "size": {"columns": 12, "rows": "auto"},
         "settings": [
           {"key": "entity", "type": "entity", "name": "Alarmo entity", "domains": ["alarm_control_panel"]},

@@ -97,6 +97,13 @@ final class Panel {
         return ids;
     }
 
+    /** A dot for each digit typed. */
+    String mask() {
+        char[] dots = new char[code.length()];
+        Arrays.fill(dots, '\u2022');
+        return new String(dots);
+    }
+
     /** What the card's template reads for this entity. It never holds the code, only a dot for each digit. */
     Map<String, Object> data(Texts texts) {
         boolean armed = !state.equals("disarmed");
@@ -128,9 +135,6 @@ final class Panel {
             if (!sensors.isEmpty()) notice = "bypassed";
         }
 
-        char[] dots = new char[code.length()];
-        Arrays.fill(dots, '\u2022');
-
         Map<String, Object> data = new HashMap<String, Object>();
         data.put("id", id);
         data.put("problem", problem == null ? (available ? "" : texts.get("offline")) : texts.get(problem));
@@ -139,7 +143,7 @@ final class Panel {
         data.put("mode", current instanceof String ? current : state);
         data.put("modes", modes);
         data.put("code", codeFormat());
-        data.put("mask", new String(dots));
+        data.put("mask", mask());
         data.put("error", error == null ? "" : texts.get(error));
         data.put("keys", keypad.rows());
         data.put("zero", keypad.key(0));

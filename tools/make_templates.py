@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write assets/cards/*.json. The card and its popup share everything but where the keypad shows."""
+"""Write assets/cards/alarmo.json."""
 import json
 from pathlib import Path
 
@@ -32,7 +32,11 @@ def digit(item):
                "p.code == 'number'", '=alpha(skin.text, 0.07)')
 
 
-def mode_button(popup):
+# With the keypad in a window, the plugin opens it for the mode touched.
+WINDOW = "config.keypad == 'popup' && p.code == 'number'"
+
+
+def mode_button():
     """Drawn twice: one asks for a text code in a dialog, the other runs the command or opens the keypad."""
     content = {
         'type': 'column', 'gap': 4, 'justify': 'center', 'children': [
@@ -49,8 +53,9 @@ def mode_button(popup):
         'type': 'box', 'height': '=bs', 'radius': 14, 'padding': [4, 4], 'align': 'center',
         'fill': '=m.on ? accent : alpha(skin.text, 0.07)', 'child': content,
     }
-    opens = "false" if popup else "config.keypad == 'popup' && p.code == 'number'"
-    press = {'action': f"={opens} ? 'popup' : 'navigate'", 'navigation_path': link('mode', 'm.state')['navigation_path']}
+    ask_code, run = (link(command, 'm.state', *more)['navigation_path'][1:]
+                     for command, more in (('ask', ('ks',)), ('mode', ())))
+    press = {'action': 'navigate', 'navigation_path': f'={WINDOW} ? {ask_code} : {run}'}
     ask = {
         'action': 'perform-action',
         'perform_action': "=m.state == 'disarmed' ? 'alarmo.disarm' : 'alarmo.arm'",
@@ -86,9 +91,8 @@ def chip(option):
     }
 
 
-def template(popup):
-    pad = "p.code == 'number'" if popup else \
-        "config.keypad == 'always' ? p.code != 'text' : config.keypad == 'auto' && p.code == 'number'"
+def template():
+    pad = "config.keypad == 'always' ? p.code != 'text' : config.keypad == 'auto' && p.code == 'number'"
     header = {'type': 'row', 'gap': '=size.pad', 'fill': True, 'children': [
         {'type': 'stack', 'width': 56, 'height': 56, 'children': [
             {'type': 'arc', 'size': 56, 'width': 4, 'start': 270, 'sweep': 360, 'color': '=accent',
@@ -118,7 +122,7 @@ def template(popup):
             ]},
             {'type': 'repeat', 'items': '=p.sensors', 'as': 's', 'gap': 6, 'template': sensor},
             {'type': 'box', 'visible': '=p.can_force', 'radius': 12, 'padding': [12, 12], 'align': 'center',
-             'fill': '=tone', 'tap': link('forceArm'), 'child': text('=t.force_retry', color='#ffffff', weight='medium')},
+             'fill': '=tone', 'tap': link('forceArm', "config.keypad == 'popup' ? 'popup' : 'card'", 'ks'), 'child': text('=t.force_retry', color='#ffffff', weight='medium')},
         ]},
     }
     # More than four buttons go on two lines, so their names stay readable on a phone.
@@ -126,7 +130,7 @@ def template(popup):
 
     def button_row(items):
         return {'type': 'repeat', 'items': items, 'as': 'm', 'direction': 'row', 'fill': True, 'gap': 8,
-                'template': mode_button(popup)}
+                'template': mode_button()}
     buttons = {'type': 'column', 'gap': 8, 'align': 'stretch', 'children': [
         button_row(f'=slice(buttons, 0, {split})'),
         {**button_row(f'=slice(buttons, {split})'), 'visible': '=len(buttons) > 4'},
@@ -176,5 +180,4 @@ def template(popup):
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-for name, popup in (('alarmo', False), ('alarmo-popup', True)):
-    (OUT / f'{name}.json').write_text(json.dumps(template(popup), indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+(OUT / 'alarmo.json').write_text(json.dumps(template(), indent=1, ensure_ascii=False) + '\n', encoding='utf-8')

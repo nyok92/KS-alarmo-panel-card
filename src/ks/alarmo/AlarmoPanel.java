@@ -15,6 +15,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import me.jxl.kiosk.plugins.KioskPlugin;
+import me.jxl.kiosk.plugins.OverlaySpec;
 import me.jxl.kiosk.plugins.PluginHost;
 
 /**
@@ -29,6 +30,9 @@ public final class AlarmoPanel implements KioskPlugin {
     static final long RECONNECT_MS = 15_000;
     /** Kiosk Satellite allows ten changes of card data a second. */
     static final long PUBLISH_MS = 120;
+    /** An open keypad nobody touches closes. */
+    static final long PAD_MS = 60_000;
+    static final String PAD = "code";
     private static final int MAX_PANELS = 8;
     private static final int MAX_CODE = 32;
     private static final String EVENTS = "alarmo";
@@ -43,6 +47,13 @@ public final class AlarmoPanel implements KioskPlugin {
     private boolean publishing;
     private long published;
     private long retryAt;
+
+    /** The keypad window, what it is for and when it closes by itself. Null while it is shut. */
+    private CodePad pad;
+    private Panel padPanel;
+    private String padMode;
+    private boolean padForce;
+    private long padUntil;
 
     @Override public synchronized void start(PluginHost host, Map<String, Object> settings) {
         this.host = host;
@@ -67,6 +78,8 @@ public final class AlarmoPanel implements KioskPlugin {
             panel.forget();
         }
         panels.clear();
+        pad = null;
+        padPanel = null;
     }
 
     // ── Cards ──────────────────────────────────────────────────────
@@ -103,7 +116,7 @@ public final class AlarmoPanel implements KioskPlugin {
         for (String id : new ArrayList<String>(panels.keySet())) {
             if (wanted.contains(id)) continue;
             host.unsubscribe("ha.entity." + id);
-            panels.remove(id);
+            if (padPanel == panels.remove(id)) closePad();
         }
         for (String id : wanted) {
             if (panels.containsKey(id)) continue;
@@ -214,7 +227,9 @@ public final class AlarmoPanel implements KioskPlugin {
 
     @Override public synchronized void onEvent(String event, Map<String, Object> payload) {
         if (stopped) return;
-        if (event.equals("ks.cards.settings")) {
+        if (event.equals("overlay.closed")) {
+            if (PAD.equals(payload.get("key"))) forgetPad();
+        } else if (event.equals("ks.cards.settings")) {
             readCards();
         } else if (event.startsWith("ks.ha.entity.")) {
             Panel panel = panels.get(event.substring("ks.ha.entity.".length()));
@@ -244,7 +259,9 @@ public final class AlarmoPanel implements KioskPlugin {
         panel.attributes = attributes instanceof Map ? (Map<?, ?>) attributes : Collections.emptyMap();
 
         if (!panel.state.equals(before)) {
-            panel.clearCode();
+            // A code being typed in the window outlives a change such as the end of the entry delay.
+            if (padPanel != panel) panel.clearCode();
+            else if (panel.state.equals(padMode) || panel.state.equals("arming") && !padMode.equals("disarmed")) closePad();
             // A refusal arrives before the state goes back to disarmed, so only a start of arming ends it.
             if (panel.state.startsWith("armed_") || panel.state.equals("arming")) panel.blocked = false;
             if (panel.state.startsWith("armed_")) panel.forget();
@@ -263,7 +280,7 @@ public final class AlarmoPanel implements KioskPlugin {
         for (Panel panel : panels.values()) {
             if (!panel.known || !same(area, panel.area)) continue;
             if (event.equals("arm") || event.equals("disarm")) {
-                panel.clearCode();
+                if (padPanel != panel) panel.clearCode();
                 panel.error = null;
                 panel.blocked = false;
                 // A text code goes to Alarmo straight from the card, so the options end here for it.
@@ -275,6 +292,7 @@ public final class AlarmoPanel implements KioskPlugin {
             } else if (event.equals("command_not_allowed")) {
                 fail(panel, "denied");
             } else if (event.equals("failed_to_arm")) {
+                if (padPanel == panel) closePad();
                 panel.clearCode();
                 panel.blocked = true;
                 panel.blockedBy = Panel.ids(data.get("open_sensors"));
@@ -320,12 +338,21 @@ public final class AlarmoPanel implements KioskPlugin {
         } else if (command.equals("option")) {
             if (value.equals("skip_delay")) panel.skipDelay = !panel.skipDelay;
             else if (value.equals("force")) panel.force = !panel.force;
+        } else if (command.equals("ask")) {
+            if (!Panel.isMode(value) || !panel.supports(value)) return;
+            openPad(panel, value, false, args.size() > 2 ? args.get(2) : null);
         } else if (command.equals("mode")) {
             if (!Panel.isMode(value) || !panel.supports(value)) return;
             send(panel, value, panel.code.toString(), panel.skipDelay, panel.force);
         } else if (command.equals("forceArm")) {
             if (!panel.blocked || panel.lastMode == null) return;
-            send(panel, panel.lastMode, panel.code.length() > 0 ? panel.code.toString() : panel.lastCode, false, true);
+            String code = panel.code.length() > 0 ? panel.code.toString() : panel.lastCode;
+            // With the keypad in a window there is nowhere else to type a code the plugin does not have.
+            if (code.isEmpty() && value.equals("popup") && panel.codeFormat().equals("number")) {
+                openPad(panel, panel.lastMode, true, args.size() > 2 ? args.get(2) : null);
+            } else {
+                send(panel, panel.lastMode, code, false, true);
+            }
         }
         publish();
     }
@@ -356,12 +383,90 @@ public final class AlarmoPanel implements KioskPlugin {
         message.put("service", disarm ? "disarm" : "arm");
         message.put("service_data", data);
         ask(message, new Answer() {
-            @Override public void ok(Object result) {}
+            @Override public void ok(Object result) {
+                // Alarmo's refusals come before this answer, so without one the window has done its work.
+                if (padPanel == panel && panel.error == null && panel.code.length() == 0) closePad();
+            }
             @Override public void failed(String error) {
                 fail(panel, "failed");
                 publish();
             }
         });
+    }
+
+    // ── The keypad window ──────────────────────────────────────────
+
+    private void openPad(Panel panel, String mode, boolean force, Object size) {
+        if (padPanel != null && padPanel != panel) padPanel.clearCode();
+        panel.clearCode();
+        panel.error = null;
+        if (!panel.codeFormat().equals("number")) {
+            // The code stopped being needed between the draw and the touch.
+            send(panel, mode, "", panel.skipDelay, force || panel.force);
+            return;
+        }
+        padPanel = panel;
+        padMode = mode;
+        padForce = force;
+        padUntil = System.currentTimeMillis() + PAD_MS;
+        CodePad opened = new CodePad(keySize(size), new CodePad.Listener() {
+            // On the main thread, which must not wait for the plugin's.
+            @Override public void pressed(final char key) {
+                timer.execute(new Task() {
+                    @Override void work() { padKey(key); }
+                });
+            }
+        });
+        pad = opened;
+        updatePad();
+        host.showOverlay(PAD, OverlaySpec.at(OverlaySpec.CENTER).inset(8).layer(OverlaySpec.LAYER_VIEWS)
+            .closeOnOutsideTouch(true).enter(OverlaySpec.SCALE).exit(OverlaySpec.FADE).transitionDuration(160), opened);
+    }
+
+    /** One key of the window, on the plugin's own thread. */
+    synchronized void padKey(char key) {
+        Panel panel = padPanel;
+        if (stopped || panel == null) return;
+        long now = System.currentTimeMillis();
+        padUntil = now + PAD_MS;
+        if (key == CodePad.SUBMIT) {
+            if (panel.code.length() == 0) return;
+            send(panel, padMode, panel.code.toString(), !padForce && panel.skipDelay, padForce || panel.force);
+        } else {
+            panel.error = null;
+            if (key != CodePad.ERASE) {
+                if (panel.code.length() < MAX_CODE) panel.code.append(key);
+            } else if (panel.code.length() > 0) {
+                panel.code.setLength(panel.code.length() - 1);
+            }
+            panel.codeUntil = now + CODE_MS;
+        }
+        publish();
+    }
+
+    private void updatePad() {
+        if (pad == null) return;
+        boolean typed = padPanel.code.length() > 0;
+        pad.show(padPanel.error != null ? texts.get(padPanel.error) : typed ? padPanel.mask() : texts.get("code"),
+            typed && padPanel.error == null, padPanel.error != null);
+    }
+
+    private void closePad() {
+        if (pad == null) return;
+        forgetPad();
+        host.hideOverlay(PAD);
+    }
+
+    private void forgetPad() {
+        if (padPanel != null) padPanel.clearCode();
+        pad = null;
+        padPanel = null;
+        padMode = null;
+    }
+
+    private static int keySize(Object size) {
+        try { return Math.max(44, Math.min(120, Math.round(Float.parseFloat(String.valueOf(size))))); }
+        catch (NumberFormatException none) { return 56; }
     }
 
     private static void fail(Panel panel, String error) {
@@ -380,6 +485,7 @@ public final class AlarmoPanel implements KioskPlugin {
             if (panel.error != null && now >= panel.errorUntil) { panel.error = null; changed = true; }
             if (panel.lastMode != null && now >= panel.lastUntil) { panel.forget(); changed = true; }
         }
+        if (pad != null && now >= padUntil) closePad();
         if (changed) publish();
         if (retryAt > 0 && now >= retryAt) {
             retryAt = 0;
@@ -393,7 +499,9 @@ public final class AlarmoPanel implements KioskPlugin {
 
     /** Publishes now, or once the last change is old enough. Changes in between go out together. */
     private void publish() {
-        if (stopped || publishing) return;
+        if (stopped) return;
+        updatePad();
+        if (publishing) return;
         long wait = published + PUBLISH_MS - System.currentTimeMillis();
         if (wait <= 0 || wait > PUBLISH_MS) {
             publishNow();

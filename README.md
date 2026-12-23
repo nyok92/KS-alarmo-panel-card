@@ -3,7 +3,7 @@
 An [Alarmo](https://github.com/nielsfaber/alarmo) card for the native dashboards of [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite), inspired by [alarmo-card](https://github.com/nielsfaber/alarmo-card).
 
 - A button for each arm mode, with a green or red dot that says whether it is ready to arm
-- A keypad in the card or in a popup
+- A keypad in the card or in a popup that opens when a mode needs the code
 - A countdown for exit and entry delays
 - The sensors that block arming, triggered the alarm or are bypassed, with their state
 - **Skip delay** and **Bypass sensors** for the next arming, and **Arm anyway** after a refusal
@@ -50,13 +50,15 @@ The plugin has one setting, **Card language**: `auto` (the language of Home Assi
 | Ready to arm indicator | A green or red dot on each mode |
 | Modes shown | Which buttons show, their order, texts, icons and colors |
 
+With **Keypad** set to **In a popup**, the card shows no keypad. Tap a mode, type the code in the popup and confirm with the check. The popup closes when Alarmo accepts the code, on a tap outside it or after a minute.
+
 **Modes shown** replaces the default list: only the modes you add have a button, in that order. A row for `arming`, `pending` or `triggered` only changes the text, icon and color of that state. **Show the button** limits a button to `disarmed` (the alarm is disarmed) or `armed` (any other state).
 
 ## Data and security
 
 The plugin talks only to your Home Assistant, through Kiosk Satellite's connection. It sends nothing anywhere else.
 
-Kiosk Satellite writes the arguments of plugin commands to its log. So a key sends a random token that changes after each digit, never the digit itself. The code is kept in memory only and is cleared when it is sent or after 30 seconds without a key press. For **Arm anyway**, the last arming code is kept for up to 5 minutes.
+Kiosk Satellite writes the arguments of plugin commands to its log. So a key sends a random token that changes after each digit, never the digit itself. The popup's keys go straight to the plugin and are not logged at all. The code is kept in memory only and is cleared when it is sent or after 30 seconds without a key press. For **Arm anyway**, the last arming code is kept for up to 5 minutes.
 
 If Alarmo uses a **text** code, the card opens Kiosk Satellite's text dialog, where the code is **readable on screen** while you type it.
 
@@ -64,7 +66,7 @@ If Alarmo uses a **text** code, the card opens Kiosk Satellite's text dialog, wh
 
 ```sh
 export ANDROID_HOME=/path/to/android-sdk
-python3 tools/make_templates.py   # writes assets/cards/*.json
+python3 tools/make_templates.py   # writes assets/cards/alarmo.json
 python3 tools/test.py             # tests
 python3 tools/build.py            # dist/alarmo-panel-<version>.zip
 ```
@@ -72,8 +74,9 @@ python3 tools/build.py            # dist/alarmo-panel-<version>.zip
 - `src/ks/alarmo/AlarmoPanel.java`: Home Assistant and the card's commands
 - `src/ks/alarmo/Panel.java`: the state of one alarm and the data its card reads
 - `src/ks/alarmo/Keypad.java`: the tokens of the keys
+- `src/ks/alarmo/CodePad.java`: the keypad popup
 - `src/ks/alarmo/Texts.java`: the English and French texts
-- `tools/make_templates.py`: how the card and its popup look. Do not edit the JSON files by hand
+- `tools/make_templates.py`: how the card looks. Do not edit the JSON file by hand
 
 Publishing a GitHub release runs `.github/workflows/build.yml`, which builds the package and attaches it.
 
