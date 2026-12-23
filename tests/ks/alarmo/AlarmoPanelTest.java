@@ -29,11 +29,13 @@ public final class AlarmoPanelTest {
         int busy, opened;
         boolean open, listing;
         String blocking = "card", triggering = "card";
+        final List<String> screen = new ArrayList<String>();
         final List<String> followed = new ArrayList<String>();
         String refuse;
         List<String> cards = new ArrayList<String>(Arrays.asList(HOME, GARAGE));
 
         @Override public void executeCommand(String c, Map<String, Object> a, CommandCallback done) {
+            if (c.equals("stopScreensaver")) { screen.add("wake"); done.onResult(true, null, null); return; }
             check(c.equals("getCardSettings"), "read " + c);
             List<Object> list = new ArrayList<Object>();
             for (String id : cards) list.add(map("entity", id, "blocking", blocking, "triggering", triggering, "show_messages", true, "key_size", 56));
@@ -66,6 +68,7 @@ public final class AlarmoPanelTest {
         @Override public void hideOverlay(String key) { if (key.equals("sensors")) listing = false; else open = false; }
         @Override public void showWindow(String a, String b, String c) {}
         @Override public void hideWindow() {}
+        @Override public void runAction(String setting, CommandCallback done) { screen.add(setting); done.onResult(true, null, null); }
         @Override public void log(String m) { said.append(m); }
         @Override public void status(String m, boolean e) { said.append(m); }
 
@@ -308,6 +311,26 @@ public final class AlarmoPanelTest {
         check(!host.listing && host.followed.size() == followed, "the end of the alarm closes it");
         run("sensors", HOME);
         check(!host.listing, "nothing to show without an alarm");
+
+        // The screen answers an alarm, if asked to.
+        check(host.screen.isEmpty(), "the screen is left alone by default");
+        Map<String, Object> triggered = map("binary_sensor.couloir", "on");
+        plugin.configure(map("language", "auto", "wake_on_alarm", true, "alarm_page", map("type", "native_dashboard")));
+        state(HOME, "triggered", "open_sensors", triggered);
+        check(host.screen.equals(Arrays.asList("wake", "alarm_page")), "wakes, then opens the page: " + host.screen);
+        plugin.listChosen(false);
+        plugin.onEvent("ks.ha.entity." + HOME, map("status", "disconnected", "state", null, "attributes", map()));
+        state(HOME, "triggered", "open_sensors", triggered);
+        check(host.screen.size() == 2 && !host.listing, "a lost connection is not a new alarm");
+        state(HOME, "disarmed");
+        state(HOME, "triggered", "open_sensors", triggered);
+        check(host.screen.size() == 2, "once for alarms that go off together");
+        state(HOME, "disarmed");
+        host.screen.clear();
+        plugin.configure(map("language", "auto", "wake_on_alarm", true, "alarm_page", map()));
+        run("testAlarm");
+        check(host.screen.equals(Arrays.asList("wake")), "no page chosen");
+        plugin.configure(map("language", "auto", "wake_on_alarm", false, "alarm_page", map()));
 
         // Links from a dashboard hold anything.
         int before = host.services.size();

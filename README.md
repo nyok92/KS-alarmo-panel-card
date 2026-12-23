@@ -7,6 +7,7 @@ An [Alarmo](https://github.com/nielsfaber/alarmo) card for the native dashboards
 - A countdown for exit and entry delays
 - The sensors that block arming, triggered the alarm or are bypassed, with their state
 - **Skip delay** and **Bypass sensors** for the next arming, and **Arm anyway** after a refusal
+- An option to wake the screen and open a page of your choice when the alarm goes off
 - Card texts in English and French
 
 It needs Kiosk Satellite 2026.12.32 or later and the Alarmo integration in Home Assistant.
@@ -35,7 +36,17 @@ Or search for `Alarmo Panel` in **Settings > Plugin Manager > Browse plugins** i
 
 ## Settings
 
-The plugin has one setting, **Card language**: `auto` (the language of Home Assistant), `fr` or `en`. Each card has its own settings:
+The plugin has these settings, for the whole kiosk:
+
+| Setting | What it does |
+| --- | --- |
+| Card language | `auto` (the language of Home Assistant), `fr` or `en` |
+| Wake the screen when the alarm goes off | Turns the screen on and closes the screensaver. Off by default |
+| Page to open | What opens then, such as a view of a native dashboard. Empty stays on the current page |
+
+Both answer the alarms that have a card on one of this kiosk's native dashboards. The page does not open over a code being typed, nor while Lockdown Mode is on. The plugin's **Try the alarm screen** action shows the result without setting off the alarm.
+
+Each card has its own settings:
 
 | Setting | What it does |
 | --- | --- |

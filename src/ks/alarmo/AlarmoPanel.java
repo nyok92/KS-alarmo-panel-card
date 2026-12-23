@@ -35,6 +35,8 @@ public final class AlarmoPanel implements KioskPlugin {
     static final String PAD = "code";
     static final long LIST_MS = 120_000;
     static final String LIST = "sensors";
+    /** An area and the master alarm go off together: the screen answers once. */
+    static final long WAKE_MS = 10_000;
     /** Entities one plugin may follow. */
     private static final int MAX_ENTITIES = 16;
     private static final int MAX_PANELS = 8;
@@ -46,6 +48,9 @@ public final class AlarmoPanel implements KioskPlugin {
     private ScheduledExecutorService timer;
     private Texts texts = new Texts("en");
     private String language = "auto";
+    private boolean wakes;
+    private boolean opensPage;
+    private long woken;
     private boolean stopped;
     private boolean subscribed;
     private boolean publishing;
@@ -73,6 +78,7 @@ public final class AlarmoPanel implements KioskPlugin {
         pool.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         timer = pool;
         language(settings);
+        screen(settings);
         host.subscribe("cards.settings");
         readCards();
         timer.scheduleWithFixedDelay(new Task() {
@@ -80,7 +86,10 @@ public final class AlarmoPanel implements KioskPlugin {
         }, 1, 1, TimeUnit.SECONDS);
     }
 
-    @Override public synchronized void configure(Map<String, Object> settings) { language(settings); }
+    @Override public synchronized void configure(Map<String, Object> settings) {
+        language(settings);
+        screen(settings);
+    }
 
     @Override public synchronized void stop() {
         stopped = true;
@@ -329,9 +338,20 @@ public final class AlarmoPanel implements KioskPlugin {
     private void alarm(Panel panel) {
         boolean mine = listPanel == panel && listAlarm;
         if (!panel.state.equals("triggered")) {
+            // A lost connection is not the end of an alarm, and must not start it over when it comes back.
+            if (!panel.available) return;
             panel.announced = false;
-            if (mine && panel.available) closeList();
+            panel.answered = false;
+            if (mine) closeList();
             return;
+        }
+        if (!panel.answered) {
+            panel.answered = true;
+            long now = System.currentTimeMillis();
+            if (wakes && (now - woken >= WAKE_MS || now < woken)) {
+                woken = now;
+                wake();
+            }
         }
         List<Object> sensors = Panel.ids(panel.attributes.get("open_sensors"));
         if (mine) {
@@ -342,6 +362,44 @@ public final class AlarmoPanel implements KioskPlugin {
             // Someone typing a code to disarm is not interrupted. The card has a button to open it.
             if (pad == null) openAlarm(panel);
         }
+    }
+
+    private void screen(Map<String, Object> settings) {
+        wakes = Boolean.TRUE.equals(settings.get("wake_on_alarm"));
+        Object page = settings.get("alarm_page");
+        opensPage = page instanceof Map && !((Map<?, ?>) page).isEmpty();
+    }
+
+    /** Lights the screen, ends the screensaver, then opens the page the user chose. */
+    private void wake() {
+        try {
+            host.executeCommand("stopScreensaver", Collections.<String, Object>emptyMap(), new PluginHost.CommandCallback() {
+                @Override public void onResult(boolean ok, Object data, String error) {
+                    if (!ok) problem("Could not wake the screen", error);
+                    synchronized (AlarmoPanel.this) { if (!stopped) openPage(); }
+                }
+            });
+        } catch (IllegalStateException busy) {
+            openPage();
+        }
+    }
+
+    private void openPage() {
+        // Someone typing a code keeps the page they are on.
+        if (!opensPage || pad != null) return;
+        try {
+            host.runAction("alarm_page", new PluginHost.CommandCallback() {
+                @Override public void onResult(boolean ok, Object data, String error) {
+                    if (!ok) problem("Could not open the page", error);
+                }
+            });
+        } catch (IllegalStateException busy) {
+            problem("Could not open the page", busy.getMessage());
+        }
+    }
+
+    private void problem(String what, String error) {
+        synchronized (this) { if (!stopped) host.status(what + ": " + error, true); }
     }
 
     private void alarmo(Map<?, ?> data) {
@@ -393,6 +451,10 @@ public final class AlarmoPanel implements KioskPlugin {
 
     /** Arguments come from links on the dashboard, so each one is checked. */
     @Override public synchronized void execute(String command, Map<String, Object> arguments) {
+        if (command.equals("testAlarm")) {
+            if (!stopped) wake();
+            return;
+        }
         Object raw = arguments.get("args");
         if (stopped || !(raw instanceof List)) return;
         List<?> args = (List<?>) raw;

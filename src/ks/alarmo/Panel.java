@@ -55,6 +55,8 @@ final class Panel {
     boolean requested;
     /** Whether the window for the alarm going off has opened. */
     boolean announced;
+    /** Whether the screen has answered the alarm going off. */
+    boolean answered;
 
     /** From the card's settings. */
     boolean listInWindow;

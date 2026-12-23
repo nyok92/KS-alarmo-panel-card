@@ -3,7 +3,7 @@
   "apiVersion": 1,
   "id": "alarmo-panel",
   "name": "Alarmo Panel",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.32",
   "entryClass": "ks.alarmo.AlarmoPanel",
@@ -11,11 +11,14 @@
   "author": "nyok92",
   "license": "Apache-2.0",
   "icon": "icon.png",
-  "capabilities": ["dashboard.card", "host.read", "ha", "overlay"],
+  "capabilities": ["dashboard.card", "host.read", "ha", "overlay", "host.control"],
   "settings": [
-    {"key": "language", "type": "select", "title": "Card language", "options": ["auto", "fr", "en"], "default": "auto", "description": "auto follows the language of Home Assistant."}
+    {"key": "language", "type": "select", "title": "Card language", "options": ["auto", "fr", "en"], "default": "auto", "description": "auto follows the language of Home Assistant."},
+    {"key": "wake_on_alarm", "type": "boolean", "title": "Wake the screen when the alarm goes off", "default": false, "description": "Turns the screen on and closes the screensaver. For the alarms that have a card on this kiosk."},
+    {"key": "alarm_page", "type": "action", "title": "Page to open", "default": {}, "description": "Choose Go to a dashboard view, then a native dashboard and its view. Leave it empty to stay on the current page.", "visibleWhen": {"key": "wake_on_alarm", "equals": true}}
   ],
   "commands": [
+    {"id": "testAlarm", "title": "Try the alarm screen"},
     {"id": "mode", "title": "Card: change mode"},
     {"id": "ask", "title": "Card: ask for the code"},
     {"id": "sensors", "title": "Card: show the triggering sensors"},
