@@ -16,7 +16,7 @@ import java.util.List;
 import me.jxl.kiosk.plugins.KsTheme;
 import me.jxl.kiosk.plugins.OverlayFactory;
 
-/** The window that names the sensors which kept the alarm from arming. Views live on the main thread. */
+/** The window that names the sensors which kept the alarm from arming or set it off. Views live on the main thread. */
 final class SensorList implements OverlayFactory {
     /** One line: an icon, a name and a state in words. */
     static final class Row {
@@ -30,20 +30,20 @@ final class SensorList implements OverlayFactory {
         }
     }
 
-    interface Listener { void chosen(boolean force); }
+    interface Listener { void chosen(boolean acts); }
 
-    private final String title, close, force;
+    private final String title, close, action;
     private final Listener listener;
     private volatile List<Row> rows = Collections.emptyList();
     private volatile LinearLayout root;
     /** Main thread only. */
     private KsTheme theme;
 
-    /** [force] is the text of the button that arms anyway, or null for none. */
-    SensorList(String title, String close, String force, Listener listener) {
+    /** [action] is the text of the button that arms anyway or disarms, or null for none. */
+    SensorList(String title, String close, String action, Listener listener) {
         this.title = title;
         this.close = close;
-        this.force = force;
+        this.action = action;
         this.listener = listener;
     }
 
@@ -126,7 +126,7 @@ final class SensorList implements OverlayFactory {
         LinearLayout buttons = row(context);
         buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         buttons.addView(button(context, close, false, false));
-        if (force != null) buttons.addView(button(context, force, true, true));
+        if (action != null) buttons.addView(button(context, action, true, true));
         LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT);
         place.topMargin = theme.px(12);
         panel.addView(buttons, place);
@@ -158,7 +158,7 @@ final class SensorList implements OverlayFactory {
         row.addView(image, place);
     }
 
-    private TextView button(Context context, String words, boolean filled, final boolean forces) {
+    private TextView button(Context context, String words, boolean filled, final boolean acts) {
         TextView view = new TextView(context);
         view.setText(words);
         view.setSingleLine(true);
@@ -166,7 +166,7 @@ final class SensorList implements OverlayFactory {
         view.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View clicked) {
                 // Outside the callbacks Kiosk Satellite guards: an exception here would end the app.
-                try { listener.chosen(forces); } catch (RuntimeException ended) { /* The session is over. */ }
+                try { listener.chosen(acts); } catch (RuntimeException ended) { /* The session is over. */ }
             }
         });
         return view;

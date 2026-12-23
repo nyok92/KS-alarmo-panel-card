@@ -28,7 +28,7 @@ public final class AlarmoPanelTest {
         double remaining = 30;
         int busy, opened;
         boolean open, listing;
-        String blocking = "card";
+        String blocking = "card", triggering = "card";
         final List<String> followed = new ArrayList<String>();
         String refuse;
         List<String> cards = new ArrayList<String>(Arrays.asList(HOME, GARAGE));
@@ -36,7 +36,7 @@ public final class AlarmoPanelTest {
         @Override public void executeCommand(String c, Map<String, Object> a, CommandCallback done) {
             check(c.equals("getCardSettings"), "read " + c);
             List<Object> list = new ArrayList<Object>();
-            for (String id : cards) list.add(map("entity", id, "blocking", blocking, "show_messages", true, "key_size", 56));
+            for (String id : cards) list.add(map("entity", id, "blocking", blocking, "triggering", triggering, "show_messages", true, "key_size", 56));
             list.add(map("keypad", "auto"));
             done.onResult(true, map("cards", map("alarmo", list)), null);
         }
@@ -273,6 +273,41 @@ public final class AlarmoPanelTest {
         check(!host.listing, "arming closes it");
         state(HOME, "disarmed");
         plugin.tick(System.currentTimeMillis() + AlarmoPanel.RETRY_CODE_MS + 1);
+
+        // The sensors that set the alarm off, in a window.
+        state(HOME, "triggered", "arm_mode", "armed_away", "open_sensors", map("binary_sensor.couloir", "on"));
+        check(!host.listing, "not while the card shows them");
+        state(HOME, "disarmed");
+        host.triggering = "popup";
+        plugin.onEvent("ks.cards.settings", map());
+        state(HOME, "triggered", "arm_mode", "armed_away", "open_sensors", map("binary_sensor.couloir", "on"));
+        check(host.listing && plugin.listRows().size() == 1, "the alarm opens it");
+        state(HOME, "triggered", "arm_mode", "armed_away", "open_sensors", map("binary_sensor.couloir", "on", "binary_sensor.porte_entree", "on"));
+        check(plugin.listRows().size() == 2, "a second sensor joins");
+        plugin.tick(System.currentTimeMillis() + AlarmoPanel.LIST_MS + 1);
+        check(host.listing, "it stays as long as the alarm");
+        plugin.listChosen(false);
+        state(HOME, "triggered", "arm_mode", "armed_away", "delay", 1, "open_sensors", map("binary_sensor.couloir", "on"));
+        check(!host.listing && host.followed.size() == followed, "once closed it stays closed");
+        run("sensors", HOME);
+        check(host.listing, "the card opens it again");
+        plugin.listChosen(true);
+        check(!host.listing && host.open, "disarm leads to the keypad");
+        for (char c : "7707".toCharArray()) plugin.padKey(c);
+        plugin.padKey(CodePad.SUBMIT);
+        check(!host.open && !host.last().containsKey("mode") && host.last().get("code").equals("7707"), "and disarms");
+        state(HOME, "disarmed");
+        state(HOME, "pending", "arm_mode", "armed_away", "delay", 30);
+        run("ask", HOME, "disarmed", "56");
+        state(HOME, "triggered", "arm_mode", "armed_away", "open_sensors", map("binary_sensor.couloir", "on"));
+        check(host.open && !host.listing, "a code being typed is not covered");
+        state(HOME, "disarmed");
+        state(HOME, "triggered", "arm_mode", "armed_away", "open_sensors", map("binary_sensor.couloir", "on"));
+        check(host.listing, "the next alarm opens it");
+        state(HOME, "disarmed");
+        check(!host.listing && host.followed.size() == followed, "the end of the alarm closes it");
+        run("sensors", HOME);
+        check(!host.listing, "nothing to show without an alarm");
 
         // Links from a dashboard hold anything.
         int before = host.services.size();

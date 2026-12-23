@@ -113,7 +113,7 @@
       "radius": 14,
       "padding": 12,
       "fill": "=alpha(tone, 0.12)",
-      "visible": "=p.notice == 'bypassed' ? config.show_bypassed : config.show_messages && (p.notice == 'triggered' || p.notice == 'blocking' && config.blocking == 'card')",
+      "visible": "=p.notice == 'bypassed' ? config.show_bypassed : config.show_messages && (p.notice == 'triggered' && config.triggering == 'card' || p.notice == 'blocking' && config.blocking == 'card')",
       "let": {
        "tone": "=color(p.notice == 'bypassed' ? 'amber' : 'red')"
       },
@@ -204,6 +204,27 @@
          }
         }
        ]
+      }
+     },
+     {
+      "type": "box",
+      "visible": "=config.show_messages && p.notice == 'triggered' && config.triggering == 'popup'",
+      "radius": 12,
+      "padding": [
+       12,
+       12
+      ],
+      "align": "center",
+      "fill": "=alpha(color('red'), 0.14)",
+      "tap": {
+       "action": "navigate",
+       "navigation_path": "='ks://plugin/alarmo-panel/sensors/' + encode(p.id)"
+      },
+      "child": {
+       "type": "text",
+       "text": "=t.see_sensors",
+       "color": "red",
+       "weight": "medium"
       }
      },
      {

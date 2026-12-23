@@ -63,6 +63,8 @@ public final class AlarmoPanel implements KioskPlugin {
     private SensorList list;
     private Panel listPanel;
     private final Map<String, Map<String, Object>> listed = new LinkedHashMap<String, Map<String, Object>>();
+    /** Whether the window is about an alarm that went off, and offers to disarm it. */
+    private boolean listAlarm;
     private long listUntil;
 
     @Override public synchronized void start(PluginHost host, Map<String, Object> settings) {
@@ -151,7 +153,10 @@ public final class AlarmoPanel implements KioskPlugin {
 
     /** What the cards say about the windows the plugin opens for them. */
     private void windows(Map<?, ?> data) {
-        for (Panel panel : panels.values()) panel.listInWindow = false;
+        for (Panel panel : panels.values()) {
+            panel.listInWindow = false;
+            panel.alarmInWindow = false;
+        }
         for (Object cards : ((Map<?, ?>) data.get("cards")).values()) {
             if (!(cards instanceof Collection)) continue;
             for (Object item : (Collection<?>) cards) {
@@ -159,7 +164,10 @@ public final class AlarmoPanel implements KioskPlugin {
                 Map<?, ?> card = (Map<?, ?>) item;
                 Panel panel = panels.get(String.valueOf(card.get("entity")));
                 if (panel == null) continue;
-                if ("popup".equals(card.get("blocking")) && !Boolean.FALSE.equals(card.get("show_messages"))) panel.listInWindow = true;
+                if (!Boolean.FALSE.equals(card.get("show_messages"))) {
+                    panel.listInWindow |= "popup".equals(card.get("blocking"));
+                    panel.alarmInWindow |= "popup".equals(card.get("triggering"));
+                }
                 panel.keySize = card.get("key_size");
             }
         }
@@ -308,12 +316,32 @@ public final class AlarmoPanel implements KioskPlugin {
             }
             if (panel.state.startsWith("armed_")) panel.forget();
         }
+        alarm(panel);
         if (!panel.counting()) {
             panel.deadline = 0;
         } else if (panel.known && (!panel.state.equals(before) || !same(delay, panel.attributes.get("delay")))) {
             fetchCountdown(panel);
         }
         publish();
+    }
+
+    /** Opens the window once for each alarm, adds sensors that join in and closes it when the alarm is over. */
+    private void alarm(Panel panel) {
+        boolean mine = listPanel == panel && listAlarm;
+        if (!panel.state.equals("triggered")) {
+            panel.announced = false;
+            if (mine && panel.available) closeList();
+            return;
+        }
+        List<Object> sensors = Panel.ids(panel.attributes.get("open_sensors"));
+        if (mine) {
+            for (Object id : sensors) watch((String) id);
+            updateList();
+        } else if (panel.alarmInWindow && !panel.announced && !sensors.isEmpty()) {
+            panel.announced = true;
+            // Someone typing a code to disarm is not interrupted. The card has a button to open it.
+            if (pad == null) openAlarm(panel);
+        }
     }
 
     private void alarmo(Map<?, ?> data) {
@@ -352,7 +380,7 @@ public final class AlarmoPanel implements KioskPlugin {
                 }
                 // Only where the arming was asked for, not on every kiosk of the house. A text code goes from the
                 // card to Alarmo without the plugin, which then cannot tell.
-                if (panel.listInWindow && (ours || panel.codeFormat().equals("text"))) openList(panel);
+                if (panel.listInWindow && (ours || panel.codeFormat().equals("text"))) openBlocked(panel);
             } else if (event.equals("ready_to_arm_modes_changed")) {
                 Object modes = data.get("modes");
                 panel.ready = modes instanceof Collection ? (Collection<?>) modes : null;
@@ -389,6 +417,8 @@ public final class AlarmoPanel implements KioskPlugin {
         } else if (command.equals("ask")) {
             if (!Panel.isMode(value) || !panel.supports(value)) return;
             openPad(panel, value, false, args.size() > 2 ? args.get(2) : null);
+        } else if (command.equals("sensors")) {
+            if (panel.state.equals("triggered")) openAlarm(panel);
         } else if (command.equals("mode")) {
             if (!Panel.isMode(value) || !panel.supports(value)) return;
             send(panel, value, panel.code.toString(), panel.skipDelay, panel.force);
@@ -518,36 +548,51 @@ public final class AlarmoPanel implements KioskPlugin {
 
     // ── The window of blocking sensors ─────────────────────────────
 
-    private void openList(final Panel panel) {
+    private void openBlocked(Panel panel) {
         List<Object> sensors = panel.blockedBy.isEmpty() ? Panel.ids(panel.attributes.get("open_sensors")) : panel.blockedBy;
+        boolean can = panel.lastMode != null && !panel.codeFormat().equals("text");
+        openList(panel, sensors, "blocking", can ? "force_retry" : null, false);
+    }
+
+    private void openAlarm(Panel panel) {
+        // A text code has no keypad: it is typed from the card.
+        openList(panel, Panel.ids(panel.attributes.get("open_sensors")), "triggered", panel.codeFormat().equals("text") ? null : "disarm", true);
+    }
+
+    private void openList(Panel panel, List<Object> sensors, String title, String action, boolean alarm) {
         if (sensors.isEmpty()) return;
         if (listPanel != null) closeList();
         listPanel = panel;
+        listAlarm = alarm;
         listUntil = System.currentTimeMillis() + LIST_MS;
-        boolean can = panel.lastMode != null && !panel.codeFormat().equals("text");
-        list = new SensorList(texts.get("blocking"), texts.get("close"), can ? texts.get("force_retry") : null, new SensorList.Listener() {
-            @Override public void chosen(final boolean force) {
+        list = new SensorList(texts.get(title), texts.get("close"), action == null ? null : texts.get(action), new SensorList.Listener() {
+            @Override public void chosen(final boolean acts) {
                 timer.execute(new Task() {
-                    @Override void work() { listChosen(force); }
+                    @Override void work() { listChosen(acts); }
                 });
             }
         });
-        for (Object id : sensors) {
-            boolean follows = panels.size() + listed.size() < MAX_ENTITIES;
-            listed.put((String) id, null);
-            if (follows) host.subscribe("ha.entity." + id);
-        }
+        for (Object id : sensors) watch((String) id);
         updateList();
         host.showOverlay(LIST, OverlaySpec.at(OverlaySpec.CENTER).inset(8).layer(OverlaySpec.LAYER_VIEWS)
             .closeOnOutsideTouch(true).enter(OverlaySpec.SCALE).exit(OverlaySpec.FADE).transitionDuration(160), list);
     }
 
+    private void watch(String id) {
+        if (listed.containsKey(id)) return;
+        boolean follows = panels.size() + listed.size() < MAX_ENTITIES;
+        listed.put(id, null);
+        if (follows) host.subscribe("ha.entity." + id);
+    }
+
     /** A button of the window, on the plugin's own thread. */
-    synchronized void listChosen(boolean force) {
+    synchronized void listChosen(boolean acts) {
         Panel panel = listPanel;
         if (stopped || panel == null) return;
+        boolean disarms = listAlarm;
         closeList();
-        if (force && panel.lastMode != null) force(panel, true, panel.keySize);
+        if (acts && disarms) openPad(panel, "disarmed", false, panel.keySize);
+        else if (acts && panel.lastMode != null) force(panel, true, panel.keySize);
         publish();
     }
 
@@ -594,7 +639,7 @@ public final class AlarmoPanel implements KioskPlugin {
             if (panel.lastMode != null && now >= panel.lastUntil) { panel.forget(); changed = true; }
         }
         if (pad != null && now >= padUntil) closePad();
-        if (list != null && now >= listUntil) closeList();
+        if (list != null && !listAlarm && now >= listUntil) closeList();
         if (changed) publish();
         if (retryAt > 0 && now >= retryAt) {
             retryAt = 0;

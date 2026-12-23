@@ -3,7 +3,7 @@
   "apiVersion": 1,
   "id": "alarmo-panel",
   "name": "Alarmo Panel",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.32",
   "entryClass": "ks.alarmo.AlarmoPanel",
@@ -18,6 +18,7 @@
   "commands": [
     {"id": "mode", "title": "Card: change mode"},
     {"id": "ask", "title": "Card: ask for the code"},
+    {"id": "sensors", "title": "Card: show the triggering sensors"},
     {"id": "key", "title": "Card: keypad key"},
     {"id": "erase", "title": "Card: erase the code"},
     {"id": "option", "title": "Card: arming option"},
@@ -47,6 +48,10 @@
           {"key": "show_options", "type": "switch", "name": "Arming options", "default": true},
           {"key": "show_messages", "type": "switch", "name": "Blocking and triggering sensors", "default": true},
           {"key": "blocking", "type": "select", "name": "Blocking sensors", "default": "popup", "options": [
+            {"value": "popup", "label": "In a popup"},
+            {"value": "card", "label": "In the card"}
+          ]},
+          {"key": "triggering", "type": "select", "name": "Triggering sensors", "default": "popup", "options": [
             {"value": "popup", "label": "In a popup"},
             {"value": "card", "label": "In the card"}
           ]},

@@ -53,9 +53,12 @@ final class Panel {
 
     /** Whether the last arm request came from this kiosk. */
     boolean requested;
+    /** Whether the window for the alarm going off has opened. */
+    boolean announced;
 
     /** From the card's settings. */
     boolean listInWindow;
+    boolean alarmInWindow;
     Object keySize;
 
     long codeUntil;

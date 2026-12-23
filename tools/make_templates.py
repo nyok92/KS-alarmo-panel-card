@@ -114,7 +114,7 @@ def template():
     notice = {
         'type': 'box', 'radius': 14, 'padding': 12, 'fill': '=alpha(tone, 0.12)',
         'visible': "=p.notice == 'bypassed' ? config.show_bypassed : config.show_messages && "
-                   "(p.notice == 'triggered' || p.notice == 'blocking' && config.blocking == 'card')",
+                   "(p.notice == 'triggered' && config.triggering == 'card' || p.notice == 'blocking' && config.blocking == 'card')",
         'let': {'tone': "=color(p.notice == 'bypassed' ? 'amber' : 'red')"},
         'child': {'type': 'column', 'gap': 10, 'align': 'stretch', 'children': [
             {'type': 'row', 'gap': 8, 'children': [
@@ -126,6 +126,9 @@ def template():
              'fill': '=tone', 'tap': link('forceArm', "config.keypad == 'popup' ? 'popup' : 'card'", 'ks'), 'child': text('=t.force_retry', color='#ffffff', weight='medium')},
         ]},
     }
+    see = {'type': 'box', 'visible': "=config.show_messages && p.notice == 'triggered' && config.triggering == 'popup'",
+           'radius': 12, 'padding': [12, 12], 'align': 'center', 'fill': "=alpha(color('red'), 0.14)", 'tap': link('sensors'),
+           'child': text('=t.see_sensors', color='red', weight='medium')}
     # More than four buttons go on two lines, so their names stay readable on a phone.
     split = '(len(buttons) > 4 ? 3 : len(buttons))'
 
@@ -175,7 +178,7 @@ def template():
                 text("=p == null ? (t.no_entity ?? 'Alarmo…') : p.problem", flex=1, max_lines=3, color='skin.muted'),
             ]},
             {'type': 'column', 'gap': 14, 'align': 'stretch', 'visible': "=p != null && p.problem == ''",
-             'children': [header, notice, buttons, options, error, keypad]},
+             'children': [header, notice, see, buttons, options, error, keypad]},
         ]},
     }
 

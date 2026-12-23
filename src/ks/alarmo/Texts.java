@@ -25,6 +25,7 @@ final class Texts {
         {"required", "Enter the code first", "Saisissez d'abord le code"},
         {"denied", "Not possible right now", "Action impossible pour le moment"},
         {"failed", "Home Assistant did not answer", "Home Assistant n'a pas répondu"},
+        {"see_sensors", "Show the sensors", "Voir les capteurs"},
         {"close", "Close", "Fermer"},
         {"open", "Open", "Ouvert"},
         {"closed", "Closed", "Fermé"},
