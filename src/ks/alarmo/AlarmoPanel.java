@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: Apache-2.0
+package ks.alarmo;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import me.jxl.kiosk.plugins.KioskPlugin;
+import me.jxl.kiosk.plugins.PluginHost;
+
+/**
+ * Feeds the Alarmo card. The template draws, this class talks to Alarmo: it follows the entities the cards name, hears
+ * Alarmo's events, keeps the code being typed and publishes what the cards show as {@code data.alarmo}.
+ */
+public final class AlarmoPanel implements KioskPlugin {
+    static final long CODE_MS = 30_000;
+    static final long ERROR_MS = 8_000;
+    /** How long "arm anyway" may reuse the code. Alarmo can refuse as late as the end of the exit delay. */
+    static final long RETRY_CODE_MS = 300_000;
+    static final long RECONNECT_MS = 15_000;
+    /** Kiosk Satellite allows ten changes of card data a second. */
+    static final long PUBLISH_MS = 120;
+    private static final int MAX_PANELS = 8;
+    private static final int MAX_CODE = 32;
+    private static final String EVENTS = "alarmo";
+
+    private final Map<String, Panel> panels = new LinkedHashMap<String, Panel>();
+    private PluginHost host;
+    private ScheduledExecutorService timer;
+    private Texts texts = new Texts("en");
+    private String language = "auto";
+    private boolean stopped;
+    private boolean subscribed;
+    private boolean publishing;
+    private long published;
+    private long retryAt;
+
+    @Override public synchronized void start(PluginHost host, Map<String, Object> settings) {
+        this.host = host;
+        ScheduledThreadPoolExecutor pool = new ScheduledThreadPoolExecutor(1);
+        pool.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        timer = pool;
+        language(settings);
+        host.subscribe("cards.settings");
+        readCards();
+        timer.scheduleWithFixedDelay(new Task() {
+            @Override void work() { tick(System.currentTimeMillis()); }
+        }, 1, 1, TimeUnit.SECONDS);
+    }
+
+    @Override public synchronized void configure(Map<String, Object> settings) { language(settings); }
+
+    @Override public synchronized void stop() {
+        stopped = true;
+        if (timer != null) timer.shutdownNow();
+        for (Panel panel : panels.values()) {
+            panel.clearCode();
+            panel.forget();
+        }
+        panels.clear();
+    }
+
+    // ── Cards ──────────────────────────────────────────────────────
+
+    private void readCards() {
+        PluginHost.CommandCallback done = new PluginHost.CommandCallback() {
+            @Override public void onResult(boolean ok, Object data, String error) {
+                if (ok && data instanceof Map) follow(entities((Map<?, ?>) data));
+                else retrySoon();
+            }
+        };
+        try { host.executeCommand("getCardSettings", Collections.<String, Object>emptyMap(), done); }
+        catch (IllegalStateException busy) { retrySoon(); }
+    }
+
+    private static Set<String> entities(Map<?, ?> data) {
+        Set<String> found = new LinkedHashSet<String>();
+        Object cards = data.get("cards");
+        if (!(cards instanceof Map)) return found;
+        for (Object list : ((Map<?, ?>) cards).values()) {
+            if (!(list instanceof Collection)) continue;
+            for (Object card : (Collection<?>) list) {
+                Object entity = card instanceof Map ? ((Map<?, ?>) card).get("entity") : null;
+                if (entity instanceof String && ((String) entity).matches("alarm_control_panel\\.[a-z0-9_]+") && found.size() < MAX_PANELS) {
+                    found.add((String) entity);
+                }
+            }
+        }
+        return found;
+    }
+
+    private synchronized void follow(Set<String> wanted) {
+        if (stopped) return;
+        for (String id : new ArrayList<String>(panels.keySet())) {
+            if (wanted.contains(id)) continue;
+            host.unsubscribe("ha.entity." + id);
+            panels.remove(id);
+        }
+        for (String id : wanted) {
+            if (panels.containsKey(id)) continue;
+            panels.put(id, new Panel(id));
+            host.subscribe("ha.entity." + id);
+        }
+        if (panels.isEmpty()) {
+            if (subscribed) host.haUnsubscribe(EVENTS);
+            subscribed = false;
+        } else {
+            connect();
+        }
+        publish();
+    }
+
+    // ── Alarmo ─────────────────────────────────────────────────────
+
+    /** Hears Alarmo's events and learns which area each entity is. Runs again until every panel is known. */
+    private void connect() {
+        if (!subscribed) {
+            subscribed = true;
+            try {
+                host.haSubscribe(EVENTS, message("alarmo_updated"), new PluginHost.CommandCallback() {
+                    @Override public void onResult(boolean ok, Object data, String error) {
+                        if (ok) return;
+                        synchronized (AlarmoPanel.this) { subscribed = false; }
+                        retrySoon();
+                    }
+                });
+            } catch (IllegalStateException busy) {
+                subscribed = false;
+                retrySoon();
+            }
+        }
+        ask(message("alarmo/entities"), new Answer() {
+            @Override public void ok(Object data) { areas(data); }
+            @Override public void failed(String code) {
+                // Home Assistant answers unknown_command while Alarmo is not loaded.
+                if (code.equals("unknown_command")) {
+                    for (Panel panel : panels.values()) panel.problem = "no_alarmo";
+                    publish();
+                }
+                retrySoon();
+            }
+        });
+        if (language.equals("auto")) {
+            ask(message("get_config"), new Answer() {
+                @Override public void ok(Object data) {
+                    Object spoken = data instanceof Map ? ((Map<?, ?>) data).get("language") : null;
+                    if (spoken instanceof String && language.equals("auto")) texts = new Texts((String) spoken);
+                    publish();
+                }
+                @Override public void failed(String code) {}
+            });
+        }
+    }
+
+    private void areas(Object data) {
+        Map<String, String> areas = new HashMap<String, String>();
+        if (data instanceof Collection) {
+            for (Object row : (Collection<?>) data) {
+                if (row instanceof Map) areas.put(String.valueOf(((Map<?, ?>) row).get("entity_id")), area(((Map<?, ?>) row).get("area_id")));
+            }
+        }
+        boolean missing = false;
+        for (Panel panel : panels.values()) {
+            panel.known = areas.containsKey(panel.id);
+            panel.area = areas.get(panel.id);
+            panel.problem = panel.known ? null : "not_alarmo";
+            missing |= !panel.known;
+            if (!panel.known) continue;
+            fetchReady(panel);
+            if (panel.counting()) fetchCountdown(panel);
+        }
+        if (missing) retrySoon();
+        publish();
+    }
+
+    /** The master alarm is area 0 in the entity list and null in the events. */
+    private static String area(Object value) {
+        if (value == null || value instanceof Number && ((Number) value).intValue() == 0 || value.equals("0")) return null;
+        return String.valueOf(value);
+    }
+
+    private void fetchReady(final Panel panel) {
+        ask(about("alarmo/ready_to_arm_modes", panel), new Answer() {
+            @Override public void ok(Object data) {
+                Object modes = data instanceof Map ? ((Map<?, ?>) data).get("modes") : null;
+                panel.ready = modes instanceof Collection ? (Collection<?>) modes : null;
+                publish();
+            }
+            @Override public void failed(String code) { panel.ready = null; retrySoon(); }
+        });
+    }
+
+    private void fetchCountdown(final Panel panel) {
+        ask(about("alarmo/countdown", panel), new Answer() {
+            @Override public void ok(Object data) {
+                if (!(data instanceof Map) || !panel.counting()) return;
+                double remaining = number(((Map<?, ?>) data).get("remaining"));
+                panel.duration = number(((Map<?, ?>) data).get("delay"));
+                panel.deadline = remaining > 0 ? System.currentTimeMillis() + Math.round(remaining * 1000) : 0;
+                publish();
+            }
+            @Override public void failed(String code) {}
+        });
+    }
+
+    @Override public synchronized void onEvent(String event, Map<String, Object> payload) {
+        if (stopped) return;
+        if (event.equals("ks.cards.settings")) {
+            readCards();
+        } else if (event.startsWith("ks.ha.entity.")) {
+            Panel panel = panels.get(event.substring("ks.ha.entity.".length()));
+            if (panel != null) entity(panel, payload);
+        } else if (event.equals("ks.ha.subscription." + EVENTS)) {
+            Object type = payload.get("type");
+            if ("event".equals(type)) {
+                Object body = payload.get("event");
+                Object data = body instanceof Map ? ((Map<?, ?>) body).get("data") : null;
+                if (data instanceof Map) alarmo((Map<?, ?>) data);
+            } else if ("resubscribed".equals(type) || "overflow".equals(type)) {
+                connect();
+            } else if ("ended".equals(type)) {
+                subscribed = false;
+                retrySoon();
+            }
+        }
+    }
+
+    private void entity(Panel panel, Map<String, Object> payload) {
+        String before = panel.state;
+        Object delay = panel.attributes.get("delay");
+        Object state = payload.get("state");
+        Object attributes = payload.get("attributes");
+        panel.available = "available".equals(payload.get("status")) && state instanceof String;
+        panel.state = state instanceof String ? (String) state : "";
+        panel.attributes = attributes instanceof Map ? (Map<?, ?>) attributes : Collections.emptyMap();
+
+        if (!panel.state.equals(before)) {
+            panel.clearCode();
+            // A refusal arrives before the state goes back to disarmed, so only a start of arming ends it.
+            if (panel.state.startsWith("armed_") || panel.state.equals("arming")) panel.blocked = false;
+            if (panel.state.startsWith("armed_")) panel.forget();
+        }
+        if (!panel.counting()) {
+            panel.deadline = 0;
+        } else if (panel.known && (!panel.state.equals(before) || !same(delay, panel.attributes.get("delay")))) {
+            fetchCountdown(panel);
+        }
+        publish();
+    }
+
+    private void alarmo(Map<?, ?> data) {
+        String area = area(data.get("area_id"));
+        String event = String.valueOf(data.get("event"));
+        for (Panel panel : panels.values()) {
+            if (!panel.known || !same(area, panel.area)) continue;
+            if (event.equals("arm") || event.equals("disarm")) {
+                panel.clearCode();
+                panel.error = null;
+                panel.blocked = false;
+                // A text code goes to Alarmo straight from the card, so the options end here for it.
+                panel.skipDelay = false;
+                panel.force = false;
+            } else if (event.equals("invalid_code_provided") || event.equals("no_code_provided")) {
+                fail(panel, event.startsWith("no") ? "required" : "invalid");
+                panel.forget();
+            } else if (event.equals("command_not_allowed")) {
+                fail(panel, "denied");
+            } else if (event.equals("failed_to_arm")) {
+                panel.clearCode();
+                panel.blocked = true;
+                panel.blockedBy = Panel.ids(data.get("open_sensors"));
+                String mode = String.valueOf(data.get("command")).replaceFirst("^arm_", "armed_");
+                if (!Panel.isMode(mode) || mode.equals("disarmed")) {
+                    panel.forget();
+                } else if (!mode.equals(panel.lastMode)) {
+                    // Refused for someone else's request: it can be forced here, with a code typed here.
+                    panel.lastMode = mode;
+                    panel.lastCode = "";
+                    panel.lastUntil = System.currentTimeMillis() + RETRY_CODE_MS;
+                }
+            } else if (event.equals("ready_to_arm_modes_changed")) {
+                Object modes = data.get("modes");
+                panel.ready = modes instanceof Collection ? (Collection<?>) modes : null;
+            }
+        }
+        publish();
+    }
+
+    // ── The card's buttons ─────────────────────────────────────────
+
+    /** Arguments come from links on the dashboard, so each one is checked. */
+    @Override public synchronized void execute(String command, Map<String, Object> arguments) {
+        Object raw = arguments.get("args");
+        if (stopped || !(raw instanceof List)) return;
+        List<?> args = (List<?>) raw;
+        Panel panel = args.isEmpty() ? null : panels.get(String.valueOf(args.get(0)));
+        if (panel == null) return;
+        String value = args.size() > 1 ? String.valueOf(args.get(1)) : "";
+
+        if (command.equals("key")) {
+            Character digit = panel.keypad.digit(value);
+            if (digit == null || !panel.codeFormat().equals("number") || panel.code.length() >= MAX_CODE) return;
+            panel.code.append(digit.charValue());
+            panel.codeUntil = System.currentTimeMillis() + CODE_MS;
+            panel.error = null;
+            panel.keypad.rotate();
+        } else if (command.equals("erase")) {
+            panel.error = null;
+            if (value.equals("last") && panel.code.length() > 1) panel.code.setLength(panel.code.length() - 1);
+            else panel.clearCode();
+        } else if (command.equals("option")) {
+            if (value.equals("skip_delay")) panel.skipDelay = !panel.skipDelay;
+            else if (value.equals("force")) panel.force = !panel.force;
+        } else if (command.equals("mode")) {
+            if (!Panel.isMode(value) || !panel.supports(value)) return;
+            send(panel, value, panel.code.toString(), panel.skipDelay, panel.force);
+        } else if (command.equals("forceArm")) {
+            if (!panel.blocked || panel.lastMode == null) return;
+            send(panel, panel.lastMode, panel.code.length() > 0 ? panel.code.toString() : panel.lastCode, false, true);
+        }
+        publish();
+    }
+
+    private void send(final Panel panel, String mode, String code, boolean skipDelay, boolean force) {
+        Map<String, Object> data = new HashMap<String, Object>();
+        data.put("entity_id", panel.id);
+        data.put("code", code);
+        boolean disarm = mode.equals("disarmed");
+        if (disarm) {
+            panel.forget();
+        } else {
+            data.put("mode", mode);
+            data.put("skip_delay", skipDelay);
+            data.put("force", force);
+            panel.lastMode = mode;
+            panel.lastCode = code;
+            panel.lastUntil = System.currentTimeMillis() + RETRY_CODE_MS;
+        }
+        panel.clearCode();
+        panel.error = null;
+        panel.blocked = false;
+        panel.skipDelay = false;
+        panel.force = false;
+
+        Map<String, Object> message = message("call_service");
+        message.put("domain", "alarmo");
+        message.put("service", disarm ? "disarm" : "arm");
+        message.put("service_data", data);
+        ask(message, new Answer() {
+            @Override public void ok(Object result) {}
+            @Override public void failed(String error) {
+                fail(panel, "failed");
+                publish();
+            }
+        });
+    }
+
+    private static void fail(Panel panel, String error) {
+        panel.clearCode();
+        panel.error = error;
+        panel.errorUntil = System.currentTimeMillis() + ERROR_MS;
+    }
+
+    // ── Time ───────────────────────────────────────────────────────
+
+    synchronized void tick(long now) {
+        if (stopped) return;
+        boolean changed = false;
+        for (Panel panel : panels.values()) {
+            if (panel.code.length() > 0 && now >= panel.codeUntil) { panel.clearCode(); changed = true; }
+            if (panel.error != null && now >= panel.errorUntil) { panel.error = null; changed = true; }
+            if (panel.lastMode != null && now >= panel.lastUntil) { panel.forget(); changed = true; }
+        }
+        if (changed) publish();
+        if (retryAt > 0 && now >= retryAt) {
+            retryAt = 0;
+            readCards(); // Connects again once it has the cards.
+        }
+    }
+
+    private synchronized void retrySoon() {
+        if (retryAt == 0) retryAt = System.currentTimeMillis() + RECONNECT_MS;
+    }
+
+    /** Publishes now, or once the last change is old enough. Changes in between go out together. */
+    private void publish() {
+        if (stopped || publishing) return;
+        long wait = published + PUBLISH_MS - System.currentTimeMillis();
+        if (wait <= 0 || wait > PUBLISH_MS) {
+            publishNow();
+            return;
+        }
+        publishing = true;
+        timer.schedule(new Task() {
+            @Override void work() {
+                publishing = false;
+                publishNow();
+            }
+        }, wait, TimeUnit.MILLISECONDS);
+    }
+
+    private void publishNow() {
+        List<Object> list = new ArrayList<Object>();
+        for (Panel panel : panels.values()) list.add(panel.data(texts));
+        Map<String, Object> data = new HashMap<String, Object>();
+        data.put("panels", list);
+        data.put("t", texts.all());
+        published = System.currentTimeMillis();
+        host.publishCardData("alarmo", data);
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────
+
+    private void language(Map<String, Object> settings) {
+        Object chosen = settings.get("language");
+        language = chosen instanceof String ? (String) chosen : "auto";
+        // Until Home Assistant has said which language it speaks, the kiosk's own.
+        texts = new Texts(language.equals("auto") ? Locale.getDefault().getLanguage() : language);
+        if (!panels.isEmpty()) {
+            if (language.equals("auto")) connect();
+            publish();
+        }
+    }
+
+    private interface Answer {
+        void ok(Object data);
+        void failed(String code);
+    }
+
+    /** Sends [message]. Nothing about it is logged: it can hold the code. */
+    private void ask(Map<String, Object> message, final Answer answer) {
+        try {
+            host.haCall(message, new PluginHost.CommandCallback() {
+                @Override public void onResult(boolean ok, Object data, String error) {
+                    synchronized (AlarmoPanel.this) {
+                        if (stopped) return;
+                        if (ok) answer.ok(data);
+                        else answer.failed(code(data, error));
+                    }
+                }
+            });
+        } catch (IllegalStateException busy) {
+            answer.failed("busy");
+        }
+    }
+
+    private static String code(Object data, String error) {
+        Object code = data instanceof Map ? ((Map<?, ?>) data).get("code") : null;
+        return code instanceof String ? (String) code : String.valueOf(error);
+    }
+
+    private static Map<String, Object> message(String type) {
+        Map<String, Object> message = new HashMap<String, Object>();
+        message.put("type", type);
+        return message;
+    }
+
+    private static Map<String, Object> about(String type, Panel panel) {
+        Map<String, Object> message = message(type);
+        message.put("entity_id", panel.id);
+        return message;
+    }
+
+    private static double number(Object value) { return value instanceof Number ? ((Number) value).doubleValue() : 0; }
+    private static boolean same(Object a, Object b) { return a == null ? b == null : a.equals(b); }
+
+    /** Work on the timer thread, where an escaped exception would silently end the schedule. */
+    private abstract class Task implements Runnable {
+        abstract void work();
+        @Override public void run() {
+            synchronized (AlarmoPanel.this) {
+                if (stopped) return;
+                try { work(); }
+                catch (RuntimeException error) {
+                    try { host.status("Alarmo: " + error.getClass().getSimpleName(), true); }
+                    catch (RuntimeException ended) { /* The session is over. */ }
+                }
+            }
+        }
+    }
+}
