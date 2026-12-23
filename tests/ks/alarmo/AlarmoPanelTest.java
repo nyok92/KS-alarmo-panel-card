@@ -27,7 +27,7 @@ public final class AlarmoPanelTest {
         String missing, language = "fr-FR";
         double remaining = 30;
         int busy, opened;
-        boolean open, listing;
+        boolean open, listing, awake;
         String blocking = "card", triggering = "card";
         final List<String> screen = new ArrayList<String>();
         final List<String> followed = new ArrayList<String>();
@@ -35,6 +35,7 @@ public final class AlarmoPanelTest {
         List<String> cards = new ArrayList<String>(Arrays.asList(HOME, GARAGE));
 
         @Override public void executeCommand(String c, Map<String, Object> a, CommandCallback done) {
+            if (c.equals("postponeScreensaver") || c.equals("screenOn")) { screen.add(c); done.onResult(true, null, null); return; }
             if (c.equals("stopScreensaver")) { screen.add("wake"); done.onResult(true, null, null); return; }
             check(c.equals("getCardSettings"), "read " + c);
             List<Object> list = new ArrayList<Object>();
@@ -64,8 +65,8 @@ public final class AlarmoPanelTest {
             times.add(System.currentTimeMillis());
             this.data = data;
         }
-        @Override public void showOverlay(String key, OverlaySpec spec, OverlayFactory factory) { if (key.equals("sensors")) listing = true; else { open = true; opened++; } }
-        @Override public void hideOverlay(String key) { if (key.equals("sensors")) listing = false; else open = false; }
+        @Override public void showOverlay(String key, OverlaySpec spec, OverlayFactory factory) { if (key.equals("awake")) awake = true; else if (key.equals("sensors")) listing = true; else { open = true; opened++; } }
+        @Override public void hideOverlay(String key) { if (key.equals("awake")) awake = false; else if (key.equals("sensors")) listing = false; else open = false; }
         @Override public void showWindow(String a, String b, String c) {}
         @Override public void hideWindow() {}
         @Override public void runAction(String setting, CommandCallback done) { screen.add(setting); done.onResult(true, null, null); }
@@ -331,6 +332,42 @@ public final class AlarmoPanelTest {
         run("testAlarm");
         check(host.screen.equals(Arrays.asList("wake")), "no page chosen");
         plugin.configure(map("language", "auto", "wake_on_alarm", false, "alarm_page", map()));
+
+        // The page stays for as long as the alarm.
+        Map<String, Object> keep = map("language", "auto", "wake_on_alarm", true, "alarm_page", map(), "keep_on", true, "keep_minutes", 5);
+        plugin.configure(keep);
+        host.screen.clear();
+        long start = System.currentTimeMillis();
+        state(HOME, "triggered", "open_sensors", triggered);
+        check(host.awake, "the display is held on");
+        host.screen.clear();
+        plugin.tick(start + 5_000);
+        check(host.screen.isEmpty(), "not every second");
+        plugin.tick(start + 11_000);
+        plugin.onEvent("ks.screen.state", map("on", false, "source", "system"));
+        plugin.onEvent("ks.screen.state", map("on", true, "source", "system"));
+        check(host.screen.equals(Arrays.asList("postponeScreensaver", "screenOn")), "no screensaver, no dark display: " + host.screen);
+        plugin.onEvent("ks.ha.entity." + HOME, map("status", "disconnected", "state", null, "attributes", map()));
+        plugin.tick(start + 22_000);
+        check(host.awake && host.screen.size() == 3, "also while the connection is lost");
+        state(HOME, "triggered", "open_sensors", triggered);
+        run("testAlarm");
+        plugin.tick(start + 90_000);
+        check(host.awake, "a try does not cut the alarm short");
+        state(HOME, "disarmed");
+        plugin.tick(start + 91_000);
+        check(!host.awake, "the end of the alarm lets go");
+        state(HOME, "triggered", "open_sensors", triggered);
+        plugin.tick(System.currentTimeMillis() + 5 * 60_000 + 1);
+        check(!host.awake, "and so does the limit");
+        state(HOME, "disarmed");
+        run("testAlarm");
+        check(host.awake, "a try holds it");
+        plugin.tick(System.currentTimeMillis() + AlarmoPanel.TRY_MS + 1);
+        check(!host.awake, "for a minute");
+        run("testAlarm");
+        plugin.configure(map("language", "auto", "wake_on_alarm", false, "alarm_page", map(), "keep_on", true, "keep_minutes", 5));
+        check(!host.awake && host.followed.size() == followed, "turning it off lets go");
 
         // Links from a dashboard hold anything.
         int before = host.services.size();

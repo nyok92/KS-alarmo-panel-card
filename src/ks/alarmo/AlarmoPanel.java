@@ -37,6 +37,10 @@ public final class AlarmoPanel implements KioskPlugin {
     static final String LIST = "sensors";
     /** An area and the master alarm go off together: the screen answers once. */
     static final long WAKE_MS = 10_000;
+    /** How often the screensaver is put off while the page stays. */
+    static final long KEEP_MS = 10_000;
+    static final long TRY_MS = 60_000;
+    static final String AWAKE = "awake";
     /** Entities one plugin may follow. */
     private static final int MAX_ENTITIES = 16;
     private static final int MAX_PANELS = 8;
@@ -45,12 +49,20 @@ public final class AlarmoPanel implements KioskPlugin {
 
     private final Map<String, Panel> panels = new LinkedHashMap<String, Panel>();
     private PluginHost host;
+    private ActionSync actions;
     private ScheduledExecutorService timer;
     private Texts texts = new Texts("en");
     private String language = "auto";
     private boolean wakes;
     private boolean opensPage;
     private long woken;
+    /** Whether the page stays for the whole alarm, and for how long at most. */
+    private boolean keeps;
+    private long keepsFor;
+    /** While the screen is being kept on: until when, whether it is only a try, and the last time it was. 0 when it is not. */
+    private long keepUntil;
+    private boolean trying;
+    private long kept;
     private boolean stopped;
     private boolean subscribed;
     private boolean publishing;
@@ -74,6 +86,8 @@ public final class AlarmoPanel implements KioskPlugin {
 
     @Override public synchronized void start(PluginHost host, Map<String, Object> settings) {
         this.host = host;
+        actions = new ActionSync(host);
+        actions.configure(settings);
         ScheduledThreadPoolExecutor pool = new ScheduledThreadPoolExecutor(1);
         pool.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         timer = pool;
@@ -87,12 +101,14 @@ public final class AlarmoPanel implements KioskPlugin {
     }
 
     @Override public synchronized void configure(Map<String, Object> settings) {
+        if (actions != null) actions.configure(settings);
         language(settings);
         screen(settings);
     }
 
     @Override public synchronized void stop() {
         stopped = true;
+        if (actions != null) actions.stop();
         if (timer != null) timer.shutdownNow();
         for (Panel panel : panels.values()) {
             panel.clearCode();
@@ -277,9 +293,13 @@ public final class AlarmoPanel implements KioskPlugin {
 
     @Override public synchronized void onEvent(String event, Map<String, Object> payload) {
         if (stopped) return;
-        if (event.equals("overlay.closed")) {
+        if (event.startsWith("settings.")) {
+            actions.onEvent(event, payload);
+        } else if (event.equals("overlay.closed")) {
             if (PAD.equals(payload.get("key"))) forgetPad();
             else if (LIST.equals(payload.get("key"))) forgetList();
+        } else if (event.equals("ks.screen.state")) {
+            if (keepUntil > 0 && Boolean.FALSE.equals(payload.get("on"))) control("screenOn");
         } else if (event.equals("ks.cards.settings")) {
             readCards();
         } else if (event.startsWith("ks.ha.entity.")) {
@@ -348,6 +368,7 @@ public final class AlarmoPanel implements KioskPlugin {
         if (!panel.answered) {
             panel.answered = true;
             long now = System.currentTimeMillis();
+            if (wakes) keep(now, keepsFor, false);
             if (wakes && (now - woken >= WAKE_MS || now < woken)) {
                 woken = now;
                 wake();
@@ -368,6 +389,55 @@ public final class AlarmoPanel implements KioskPlugin {
         wakes = Boolean.TRUE.equals(settings.get("wake_on_alarm"));
         Object page = settings.get("alarm_page");
         opensPage = page instanceof Map && !((Map<?, ?>) page).isEmpty();
+        keeps = wakes && Boolean.TRUE.equals(settings.get("keep_on"));
+        keepsFor = Math.max(1, Math.round(number(settings.get("keep_minutes")))) * 60_000;
+        if (!keeps) letGo();
+    }
+
+    /** Holds off the screensaver and the display's own timeout until the alarm ends or [most] milliseconds have passed. */
+    private void keep(long now, long most, boolean only) {
+        if (!keeps) return;
+        // A try does not cut a real alarm short.
+        if (only && keepUntil > 0 && !trying) return;
+        boolean held = keepUntil > 0 && !only && !trying;
+        if (!held) {
+            letGo();
+            keepUntil = now + most;
+            trying = only;
+            kept = now;
+            host.subscribe("screen.state");
+            host.showOverlay(AWAKE, OverlaySpec.at(OverlaySpec.TOP_LEFT).size(1, 1).touchable(false).closeOnBack(false)
+                .layer(OverlaySpec.LAYER_TOP), new StayAwake(most));
+        }
+    }
+
+    private void letGo() {
+        if (keepUntil == 0) return;
+        keepUntil = 0;
+        trying = false;
+        host.unsubscribe("screen.state");
+        host.hideOverlay(AWAKE);
+    }
+
+    private void stillThere(long now) {
+        if (keepUntil == 0) return;
+        boolean alarm = trying;
+        // An alarm whose connection is lost for a moment is still on.
+        for (Panel panel : panels.values()) alarm |= panel.answered;
+        if (!alarm || now >= keepUntil) {
+            letGo();
+        } else if (now - kept >= KEEP_MS || now < kept) {
+            kept = now;
+            control("postponeScreensaver");
+        }
+    }
+
+    private void control(String command) {
+        try {
+            host.executeCommand(command, Collections.<String, Object>emptyMap(), new PluginHost.CommandCallback() {
+                @Override public void onResult(boolean ok, Object data, String error) {}
+            });
+        } catch (IllegalStateException busy) { /* The next round does it. */ }
     }
 
     /** Lights the screen, ends the screensaver, then opens the page the user chose. */
@@ -452,7 +522,9 @@ public final class AlarmoPanel implements KioskPlugin {
     /** Arguments come from links on the dashboard, so each one is checked. */
     @Override public synchronized void execute(String command, Map<String, Object> arguments) {
         if (command.equals("testAlarm")) {
-            if (!stopped) wake();
+            if (stopped) return;
+            keep(System.currentTimeMillis(), TRY_MS, true);
+            wake();
             return;
         }
         Object raw = arguments.get("args");
@@ -700,6 +772,7 @@ public final class AlarmoPanel implements KioskPlugin {
             if (panel.error != null && now >= panel.errorUntil) { panel.error = null; changed = true; }
             if (panel.lastMode != null && now >= panel.lastUntil) { panel.forget(); changed = true; }
         }
+        stillThere(now);
         if (pad != null && now >= padUntil) closePad();
         if (list != null && !listAlarm && now >= listUntil) closeList();
         if (changed) publish();

@@ -8,6 +8,7 @@ An [Alarmo](https://github.com/nielsfaber/alarmo) card for the native dashboards
 - The sensors that block arming, triggered the alarm or are bypassed, with their state
 - **Skip delay** and **Bypass sensors** for the next arming, and **Arm anyway** after a refusal
 - An option to wake the screen and open a page of your choice when the alarm goes off
+- Alarmo's actions, its notifications and automations, in the plugin's settings: change, add and delete them
 - Card texts in English and French
 
 It needs Kiosk Satellite 2026.12.32 or later and the Alarmo integration in Home Assistant.
@@ -43,8 +44,28 @@ The plugin has these settings, for the whole kiosk:
 | Card language | `auto` (the language of Home Assistant), `fr` or `en` |
 | Wake the screen when the alarm goes off | Turns the screen on and closes the screensaver. Off by default |
 | Page to open | What opens then, such as a view of a native dashboard. Empty stays on the current page |
+| Keep the page on screen during the alarm | Holds off the screensaver and keeps the display on until the alarm ends. Off by default |
+| Keep it for at most | 5 minutes to 12 hours, 60 minutes by default. Then the screensaver and the display follow their own settings again |
 
-Both answer the alarms that have a card on one of this kiosk's native dashboards. The page does not open over a code being typed, nor while Lockdown Mode is on. The plugin's **Try the alarm screen** action shows the result without setting off the alarm.
+Both answer the alarms that have a card on one of this kiosk's native dashboards. The page does not open over a code being typed, nor while Lockdown Mode is on. The plugin's **Try the alarm screen** action shows the result without setting off the alarm, and keeps the page for a minute if that is on.
+
+While the page is kept, a display someone turns off comes back on. The plugin does not hold people on the page: they can still open another one. A native dashboard with **Return when idle** on goes back to its own view after its time, so turn that off on the dashboard you open, or let it return to the same view.
+
+### Alarmo actions
+
+The **Alarmo actions** group shows what Alarmo has under **Actions** in Home Assistant.
+
+1. In Home Assistant, create a user for the kiosk that is not an administrator, log in as that user and create a long-lived access token under **Security** in its profile.
+2. Paste the token in **Home Assistant token** and press **Check**. Fill in **Home Assistant address** if the check cannot find it.
+3. Press **Load**. The list also loads when the settings open, unless it holds changes you have not saved.
+4. Change, add or delete actions, then press **Save**. Only what you changed goes to Alarmo, and deleting asks first.
+
+- Changes stay on the kiosk until you press **Save**. With fleet management, press it on one kiosk only.
+- An action with several triggers, several notifications or a text over 512 characters is marked **Managed in Alarmo**. Here you can rename, switch or delete it. The rest of it stays as it is.
+- If an action was changed in Alarmo after the list was loaded, saving a change to it stops and asks you to load again.
+- The page holds 32 actions.
+
+### Cards
 
 Each card has its own settings:
 
@@ -73,7 +94,9 @@ With **Triggering sensors** set to **In a popup**, a popup opens on every kiosk 
 
 ## Data and security
 
-The plugin talks only to your Home Assistant, through Kiosk Satellite's connection. It sends nothing anywhere else.
+The plugin talks only to your Home Assistant: through Kiosk Satellite's connection and, for changes to Alarmo's actions, directly at the address in its settings. It sends nothing anywhere else.
+
+The token is optional. Alarmo accepts changes to its actions only with one, and Kiosk Satellite does not share its own with plugins. Kiosk Satellite masks it in the settings. The plugin never logs it and does not follow redirects with it. Over plain `http://` it crosses your network unencrypted, as Kiosk Satellite's own does. Anyone who can open the plugin's settings can change Alarmo's actions, so protect the kiosk's settings with a PIN.
 
 Kiosk Satellite writes the arguments of plugin commands to its log. So a key sends a random token that changes after each digit, never the digit itself. The popup's keys go straight to the plugin and are not logged at all. The code is kept in memory only and is cleared when it is sent or after 30 seconds without a key press. For **Arm anyway**, the last arming code is kept for up to 5 minutes.
 
@@ -93,6 +116,8 @@ python3 tools/build.py            # dist/alarmo-panel-<version>.zip
 - `src/ks/alarmo/Keypad.java`: the tokens of the keys
 - `src/ks/alarmo/CodePad.java`: the keypad popup
 - `src/ks/alarmo/SensorList.java`, `Sensors.java`: the popup of blocking or triggering sensors
+- `src/ks/alarmo/ActionSync.java`, `Actions.java`, `HaHttp.java`, `Json.java`: Alarmo's actions in the settings
+- `src/ks/alarmo/StayAwake.java`: keeps the display on during an alarm
 - `src/ks/alarmo/Texts.java`: the English and French texts
 - `tools/make_templates.py`: how the card looks. Do not edit the JSON file by hand
 
